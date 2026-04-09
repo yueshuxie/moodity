@@ -1,0 +1,219 @@
+{
+  "version": "1.0.0",
+  "updatedAt": "2026-04-02",
+  "description": "Shared visual theme manifest for webapp and Flutter. Backend remains the source of themeId/themeVersion. Frontend apps render by themeId.",
+  "themes": [
+    {
+      "themeId": "emotion-happy",
+      "themeVersion": 1,
+      "emotionCode": "happy",
+      "particleType": "default",
+      "web": {
+        "colorClass": "bg-gradient-to-br from-yellow-400 via-orange-400 to-pink-400",
+        "gradientClass": "from-yellow-400 via-orange-400 to-pink-400",
+        "cardGradientClass": "from-yellow-400 via-orange-400 to-pink-400",
+        "playerGradientClass": "from-yellow-400 via-orange-400 to-pink-400"
+      },
+      "crossPlatform": {
+        "gradientStops": ["#FACC15", "#FB923C", "#F472B6"],
+        "cardGradientStops": ["#FACC15", "#FB923C", "#F472B6"],
+        "playerGradientStops": ["#FACC15", "#FB923C", "#F472B6"],
+        "textPrimary": "#FFFFFF",
+        "textSecondary": "rgba(255,255,255,0.86)",
+        "borderColor": "rgba(255,255,255,0.18)"
+      }
+    },
+    {
+      "themeId": "emotion-calm",
+      "themeVersion": 1,
+      "emotionCode": "calm",
+      "particleType": "default",
+      "web": {
+        "colorClass": "bg-gradient-to-br from-teal-600 via-cyan-600 to-blue-600",
+        "gradientClass": "from-teal-600 via-cyan-600 to-blue-600",
+        "cardGradientClass": "from-teal-600 via-cyan-600 to-blue-600",
+        "playerGradientClass": "from-teal-600 via-cyan-600 to-blue-600"
+      },
+      "crossPlatform": {
+        "gradientStops": ["#0D9488", "#0891B2", "#2563EB"],
+        "cardGradientStops": ["#0D9488", "#0891B2", "#2563EB"],
+        "playerGradientStops": ["#0D9488", "#0891B2", "#2563EB"],
+        "textPrimary": "#FFFFFF",
+        "textSecondary": "rgba(255,255,255,0.84)",
+        "borderColor": "rgba(255,255,255,0.16)"
+      }
+    },
+    {
+      "themeId": "emotion-sad",
+      "themeVersion": 1,
+      "emotionCode": "sad",
+      "particleType": "default",
+      "web": {
+        "colorClass": "bg-gradient-to-br from-slate-700 via-gray-700 to-blue-700",
+        "gradientClass": "from-slate-700 via-gray-700 to-blue-700",
+        "cardGradientClass": "from-slate-700 via-gray-700 to-blue-700",
+        "playerGradientClass": "from-slate-700 via-gray-700 to-blue-700"
+      },
+      "crossPlatform": {
+        "gradientStops": ["#334155", "#374151", "#1D4ED8"],
+        "cardGradientStops": ["#334155", "#374151", "#1D4ED8"],
+        "playerGradientStops": ["#334155", "#374151", "#1D4ED8"],
+        "textPrimary": "#FFFFFF",
+        "textSecondary": "rgba(255,255,255,0.82)",
+        "borderColor": "rgba(255,255,255,0.14)"
+      }
+    },
+    {
+      "themeId": "emotion-energetic",
+      "themeVersion": 1,
+      "emotionCode": "energetic",
+      "particleType": "default",
+      "web": {
+        "colorClass": "bg-gradient-to-br from-red-600 via-orange-600 to-yellow-600",
+        "gradientClass": "from-red-600 via-orange-600 to-yellow-600",
+        "cardGradientClass": "from-red-600 via-orange-600 to-yellow-600",
+        "playerGradientClass": "from-red-600 via-orange-600 to-yellow-600"
+      },
+      "crossPlatform": {
+        "gradientStops": ["#DC2626", "#EA580C", "#CA8A04"],
+        "cardGradientStops": ["#DC2626", "#EA580C", "#CA8A04"],
+        "playerGradientStops": ["#DC2626", "#EA580C", "#CA8A04"],
+        "textPrimary": "#FFFFFF",
+        "textSecondary": "rgba(255,255,255,0.86)",
+        "borderColor": "rgba(255,255,255,0.16)"
+      }
+    },
+    {
+      "themeId": "emotion-romantic",
+      "themeVersion": 1,
+      "emotionCode": "romantic",
+      "particleType": "default",
+      "web": {
+        "colorClass": "bg-gradient-to-br from-pink-800 via-purple-800 to-fuchsia-800",
+        "gradientClass": "from-pink-800 via-purple-800 to-fuchsia-800",
+        "cardGradientClass": "from-pink-800 via-purple-800 to-fuchsia-800",
+        "playerGradientClass": "from-pink-800 via-purple-800 to-fuchsia-800"
+      },
+      "crossPlatform": {
+        "gradientStops": ["#9D174D", "#6B21A8", "#86198F"],
+        "cardGradientStops": ["#9D174D", "#6B21A8", "#86198F"],
+        "playerGradientStops": ["#9D174D", "#6B21A8", "#86198F"],
+        "textPrimary": "#FFFFFF",
+        "textSecondary": "rgba(255,255,255,0.86)",
+        "borderColor": "rgba(255,255,255,0.18)"
+      }
+    },
+    {
+      "themeId": "emotion-melancholy",
+      "themeVersion": 1,
+      "emotionCode": "melancholy",
+      "particleType": "default",
+      "web": {
+        "colorClass": "bg-gradient-to-br from-indigo-900 via-purple-900 to-blue-900",
+        "gradientClass": "from-indigo-900 via-purple-900 to-blue-900",
+        "cardGradientClass": "from-indigo-900 via-purple-900 to-blue-900",
+        "playerGradientClass": "from-indigo-900 via-purple-900 to-blue-900"
+      },
+      "crossPlatform": {
+        "gradientStops": ["#312E81", "#581C87", "#1E3A8A"],
+        "cardGradientStops": ["#312E81", "#581C87", "#1E3A8A"],
+        "playerGradientStops": ["#312E81", "#581C87", "#1E3A8A"],
+        "textPrimary": "#FFFFFF",
+        "textSecondary": "rgba(255,255,255,0.82)",
+        "borderColor": "rgba(255,255,255,0.14)"
+      }
+    },
+    {
+      "themeId": "emotion-hopeful",
+      "themeVersion": 1,
+      "emotionCode": "hopeful",
+      "particleType": "default",
+      "web": {
+        "colorClass": "bg-gradient-to-br from-emerald-600 via-green-600 to-teal-600",
+        "gradientClass": "from-emerald-600 via-green-600 to-teal-600",
+        "cardGradientClass": "from-emerald-600 via-green-600 to-teal-600",
+        "playerGradientClass": "from-emerald-600 via-green-600 to-teal-600"
+      },
+      "crossPlatform": {
+        "gradientStops": ["#059669", "#16A34A", "#0D9488"],
+        "cardGradientStops": ["#059669", "#16A34A", "#0D9488"],
+        "playerGradientStops": ["#059669", "#16A34A", "#0D9488"],
+        "textPrimary": "#FFFFFF",
+        "textSecondary": "rgba(255,255,255,0.84)",
+        "borderColor": "rgba(255,255,255,0.16)"
+      }
+    },
+    {
+      "themeId": "emotion-anxious",
+      "themeVersion": 1,
+      "emotionCode": "anxious",
+      "particleType": "default",
+      "web": {
+        "colorClass": "bg-gradient-to-br from-orange-900 via-red-900 to-amber-900",
+        "gradientClass": "from-orange-900 via-red-900 to-amber-900",
+        "cardGradientClass": "from-orange-900 via-red-900 to-amber-900",
+        "playerGradientClass": "from-orange-900 via-red-900 to-amber-900"
+      },
+      "crossPlatform": {
+        "gradientStops": ["#7C2D12", "#7F1D1D", "#78350F"],
+        "cardGradientStops": ["#7C2D12", "#7F1D1D", "#78350F"],
+        "playerGradientStops": ["#7C2D12", "#7F1D1D", "#78350F"],
+        "textPrimary": "#FFFFFF",
+        "textSecondary": "rgba(255,255,255,0.84)",
+        "borderColor": "rgba(255,255,255,0.14)"
+      }
+    }
+  ],
+  "moodSceneOverrides": [
+    {
+      "code": "midnight-insomnia",
+      "gradientStops": ["#312E81", "#581C87", "#1E3A8A"],
+      "cardGradientStops": ["#312E81", "#581C87", "#1E3A8A"]
+    },
+    {
+      "code": "rainy-melancholy",
+      "gradientStops": ["#334155", "#374151", "#1D4ED8"],
+      "cardGradientStops": ["#334155", "#374151", "#1D4ED8"]
+    },
+    {
+      "code": "morning-energy",
+      "gradientStops": ["#FB923C", "#FACC15", "#FBBF24"],
+      "cardGradientStops": ["#FB923C", "#FACC15", "#FBBF24"]
+    },
+    {
+      "code": "commute-calm",
+      "gradientStops": ["#0D9488", "#0891B2", "#2563EB"],
+      "cardGradientStops": ["#0D9488", "#0891B2", "#2563EB"]
+    },
+    {
+      "code": "work-focus",
+      "gradientStops": ["#4B5563", "#475569", "#52525B"],
+      "cardGradientStops": ["#4B5563", "#475569", "#52525B"]
+    },
+    {
+      "code": "weekend-party",
+      "gradientStops": ["#DB2777", "#E11D48", "#DC2626"],
+      "cardGradientStops": ["#DB2777", "#E11D48", "#DC2626"]
+    },
+    {
+      "code": "cafe-relax",
+      "gradientStops": ["#B45309", "#C2410C", "#A16207"],
+      "cardGradientStops": ["#B45309", "#C2410C", "#A16207"]
+    },
+    {
+      "code": "missing-someone",
+      "gradientStops": ["#9D174D", "#6B21A8", "#86198F"],
+      "cardGradientStops": ["#9D174D", "#6B21A8", "#86198F"]
+    },
+    {
+      "code": "healing-moment",
+      "gradientStops": ["#059669", "#16A34A", "#0D9488"],
+      "cardGradientStops": ["#059669", "#16A34A", "#0D9488"]
+    },
+    {
+      "code": "workout-energy",
+      "gradientStops": ["#DC2626", "#EA580C", "#CA8A04"],
+      "cardGradientStops": ["#DC2626", "#EA580C", "#CA8A04"]
+    }
+  ]
+}

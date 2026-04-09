@@ -1,0 +1,25 @@
+services:
+  webapp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: emotion_music_webapp
+    ports:
+      - "3080:5173"
+    volumes:
+      - .:/app
+      - /app/node_modules
+    environment:
+      CHOKIDAR_USEPOLLING: "true"
+      CHOKIDAR_INTERVAL: "300"
+      WATCHPACK_POLLING: "true"
+      VITE_WALLETCONNECT_PROJECT_ID: "${VITE_WALLETCONNECT_PROJECT_ID:-}"
+      VITE_WALLETCONNECT_CHAIN_ID: "${VITE_WALLETCONNECT_CHAIN_ID:-192}"
+    restart: unless-stopped
+    networks:
+      - emotion_music_network
+
+networks:
+  emotion_music_network:
+    external: true
+    name: backend_emotion_music_network

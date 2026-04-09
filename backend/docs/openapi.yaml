@@ -1,0 +1,5646 @@
+openapi: 3.0.0
+paths:
+  /api/auth/send-verification-code:
+    post:
+      operationId: AuthController_sendVerificationCode
+      summary: 发送邮箱验证码
+      description: 向指定邮箱发送6位数字验证码，验证码有效期为10分钟。在开发模式下，验证码会直接在响应中返回。
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendVerificationCodeDto'
+      responses:
+        '200':
+          description: 验证码已发送
+          example:
+            success: true
+            code: '123456'
+            message: 验证码已生成（开发模式）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SendVerificationCodeResponseDto'
+              example:
+                success: true
+                code: '123456'
+                message: 验证码已生成（开发模式）
+        '400':
+          description: 请求参数错误
+          content:
+            application/json:
+              example:
+                statusCode: 400
+                message:
+                - email must be an email
+                error: Bad Request
+      tags:
+      - 认证
+  /api/auth/verify-code:
+    post:
+      operationId: AuthController_verifyCode
+      summary: 验证邮箱验证码
+      description: 验证用户输入的验证码是否正确。验证成功后验证码会被删除。
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyCodeDto'
+      responses:
+        '200':
+          description: 验证成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyCodeResponseDto'
+        '400':
+          description: 请求参数错误
+          content:
+            application/json:
+              example:
+                statusCode: 400
+                message:
+                - code must be a string
+                error: Bad Request
+      tags:
+      - 认证
+  /api/auth/register:
+    post:
+      operationId: AuthController_register
+      summary: 用户注册
+      description: 使用邮箱和密码注册新用户。注册前必须先通过 /api/auth/send-verification-code 获取验证码，并在请求中提供
+        verificationCode。注册成功后自动获得5个灵感值，并生成个人推荐码。提供推荐码可使双方获得额外奖励（被推荐人+15）。
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterDto'
+      responses:
+        '201':
+          description: 注册成功
+          example:
+            accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1NTBlODQwMC1lMjliLTQxZDQtYTcxNi00NDY2NTU0NDAwMDAiLCJlbWFpbCI6InVzZXJAZXhhbXBsZS5jb20iLCJyb2xlIjoidXNlciIsImlhdCI6MTcwNDA2NzIwMCwiZXhwIjoxNzA0NjcyMDAwfQ.xxxxx
+            refreshToken: 550e8400-e29b-41d4-a716-446655440000
+            expiresIn: 604800
+            user:
+              id: 550e8400-e29b-41d4-a716-446655440000
+              name: 张三
+              email: user@example.com
+              avatar: null
+              role: user
+              musicCount: 0
+              certifiedCount: 0
+              favoriteCount: 0
+              followersCount: 0
+              followingCount: 0
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponseDto'
+              example:
+                accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1NTBlODQwMC1lMjliLTQxZDQtYTcxNi00NDY2NTU0NDAwMDAiLCJlbWFpbCI6InVzZXJAZXhhbXBsZS5jb20iLCJyb2xlIjoidXNlciIsImlhdCI6MTcwNDA2NzIwMCwiZXhwIjoxNzA0NjcyMDAwfQ.xxxxx
+                refreshToken: 550e8400-e29b-41d4-a716-446655440000
+                expiresIn: 604800
+                user:
+                  id: 550e8400-e29b-41d4-a716-446655440000
+                  name: 张三
+                  email: user@example.com
+                  avatar: null
+                  role: user
+                  musicCount: 0
+                  certifiedCount: 0
+                  favoriteCount: 0
+                  followersCount: 0
+                  followingCount: 0
+        '400':
+          description: 验证码缺失、错误、过期，或请求参数无效
+          content:
+            application/json:
+              example:
+                statusCode: 400
+                message: 请先验证邮箱，提供验证码
+                error: Bad Request
+        '409':
+          description: 邮箱已被注册
+          content:
+            application/json:
+              example:
+                statusCode: 409
+                message: 该邮箱已被注册
+                error: Conflict
+      tags:
+      - 认证
+  /api/auth/login:
+    post:
+      operationId: AuthController_login
+      summary: 用户登录
+      description: 使用邮箱和密码登录。登录成功后返回访问令牌和刷新令牌。
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginDto'
+      responses:
+        '200':
+          description: 登录成功
+          example:
+            accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1NTBlODQwMC1lMjliLTQxZDQtYTcxNi00NDY2NTU0NDAwMDAiLCJlbWFpbCI6InVzZXJAZXhhbXBsZS5jb20iLCJyb2xlIjoidXNlciIsImlhdCI6MTcwNDA2NzIwMCwiZXhwIjoxNzA0NjcyMDAwfQ.xxxxx
+            refreshToken: 550e8400-e29b-41d4-a716-446655440000
+            expiresIn: 604800
+            user:
+              id: 550e8400-e29b-41d4-a716-446655440000
+              name: 张三
+              email: user@example.com
+              avatar: https://example.com/avatar.jpg
+              role: user
+              musicCount: 10
+              certifiedCount: 5
+              favoriteCount: 20
+              followersCount: 100
+              followingCount: 50
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponseDto'
+              example:
+                accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1NTBlODQwMC1lMjliLTQxZDQtYTcxNi00NDY2NTU0NDAwMDAiLCJlbWFpbCI6InVzZXJAZXhhbXBsZS5jb20iLCJyb2xlIjoidXNlciIsImlhdCI6MTcwNDA2NzIwMCwiZXhwIjoxNzA0NjcyMDAwfQ.xxxxx
+                refreshToken: 550e8400-e29b-41d4-a716-446655440000
+                expiresIn: 604800
+                user:
+                  id: 550e8400-e29b-41d4-a716-446655440000
+                  name: 张三
+                  email: user@example.com
+                  avatar: https://example.com/avatar.jpg
+                  role: user
+                  musicCount: 10
+                  certifiedCount: 5
+                  favoriteCount: 20
+                  followersCount: 100
+                  followingCount: 50
+        '401':
+          description: 邮箱或密码错误
+          content:
+            application/json:
+              example:
+                statusCode: 401
+                message: 邮箱或密码错误
+                error: Unauthorized
+      tags:
+      - 认证
+  /api/auth/logout:
+    post:
+      operationId: AuthController_logout
+      summary: 退出登录
+      description: 退出登录并撤销刷新令牌。需要在请求头中携带 Bearer Token，在请求体中提供刷新令牌。
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenDto'
+      responses:
+        '200':
+          description: 退出成功
+          example:
+            message: 退出成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 退出成功
+        '401':
+          description: 未授权
+          content:
+            application/json:
+              example:
+                statusCode: 401
+                message: Unauthorized
+                error: Unauthorized
+      tags:
+      - 认证
+      security:
+      - bearer: []
+  /api/auth/refresh:
+    post:
+      operationId: AuthController_refresh
+      summary: 刷新访问令牌
+      description: 使用刷新令牌获取新的访问令牌。刷新令牌有效期为30天。
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenDto'
+      responses:
+        '200':
+          description: 刷新成功
+          example:
+            accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1NTBlODQwMC1lMjliLTQxZDQtYTcxNi00NDY2NTU0NDAwMDAiLCJlbWFpbCI6InVzZXJAZXhhbXBsZS5jb20iLCJyb2xlIjoidXNlciIsImlhdCI6MTcwNDA2NzIwMCwiZXhwIjoxNzA0NjcyMDAwfQ.xxxxx
+            expiresIn: 604800
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshTokenResponseDto'
+              example:
+                accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1NTBlODQwMC1lMjliLTQxZDQtYTcxNi00NDY2NTU0NDAwMDAiLCJlbWFpbCI6InVzZXJAZXhhbXBsZS5jb20iLCJyb2xlIjoidXNlciIsImlhdCI6MTcwNDA2NzIwMCwiZXhwIjoxNzA0NjcyMDAwfQ.xxxxx
+                expiresIn: 604800
+        '401':
+          description: 刷新令牌无效或已过期
+          content:
+            application/json:
+              example:
+                statusCode: 401
+                message: 无效的刷新令牌
+                error: Unauthorized
+      tags:
+      - 认证
+  /api/auth/me:
+    get:
+      operationId: AuthController_getCurrentUser
+      summary: 获取当前用户信息
+      description: 获取当前登录用户的详细信息，包括用户基本信息和统计数据。
+      parameters: []
+      responses:
+        '200':
+          description: 获取成功
+          example:
+            id: 550e8400-e29b-41d4-a716-446655440000
+            name: 张三
+            email: user@example.com
+            avatar: https://example.com/avatar.jpg
+            role: user
+            musicCount: 10
+            certifiedCount: 5
+            favoriteCount: 20
+            followersCount: 100
+            followingCount: 50
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInfoDto'
+              example:
+                id: 550e8400-e29b-41d4-a716-446655440000
+                name: 张三
+                email: user@example.com
+                avatar: https://example.com/avatar.jpg
+                role: user
+                musicCount: 10
+                certifiedCount: 5
+                favoriteCount: 20
+                followersCount: 100
+                followingCount: 50
+        '401':
+          description: 未授权
+          content:
+            application/json:
+              example:
+                statusCode: 401
+                message: Unauthorized
+                error: Unauthorized
+      tags:
+      - 认证
+      security:
+      - bearer: []
+  /api/auth/account:
+    delete:
+      operationId: AuthController_deleteAccount
+      summary: 删除账号
+      description: 永久删除当前用户账号。此操作不可逆，用户数据将被匿名化处理。
+      parameters: []
+      responses:
+        '200':
+          description: 账号已删除
+          example:
+            message: 账号已删除
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 账号已删除
+        '401':
+          description: 未授权
+          content:
+            application/json:
+              example:
+                statusCode: 401
+                message: Unauthorized
+                error: Unauthorized
+      tags:
+      - 认证
+      security:
+      - bearer: []
+  /api/credits/rules:
+    get:
+      operationId: CreditsController_getRules
+      summary: 获取灵感值规则配置
+      description: 获取所有奖励、消耗和限制规则的配置信息，前端可用于展示和业务逻辑判断。
+      parameters: []
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                rules:
+                - code: register_bonus
+                  name: 注册奖励
+                  amount: 5
+                  type: reward
+                  description: 新用户注册获得的灵感值
+                - code: daily_login
+                  name: 每日登录
+                  amount: 3
+                  type: reward
+                  description: 每天首次登录领取的灵感值
+                - code: referral_new_user
+                  name: 使用推荐码
+                  amount: 10
+                  type: reward
+                  description: 新用户使用推荐码获得的灵感值
+                - code: create_music
+                  name: 创建音乐
+                  amount: 1
+                  type: spend
+                  description: 每次生成音乐消耗的灵感值
+                - code: max_daily_spend
+                  name: 每日消耗上限
+                  amount: 30
+                  type: limit
+                  description: 每天最多可消耗的灵感值
+      tags:
+      - 灵感值
+      security:
+      - bearer: []
+  /api/credits:
+    get:
+      operationId: CreditsController_getCredits
+      summary: 获取当前灵感值和任务状态
+      description: 获取当前用户的灵感值余额、今日已消耗、任务完成状态等信息。
+      parameters: []
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                userId: 550e8400-e29b-41d4-a716-446655440000
+                totalCredits: 23
+                usedToday: 3
+                lastLoginDate: '2026-03-25'
+                dailyLoginTask: not_started
+                referralCodeUsedTask: completed
+                copyrightRegisteredTask: not_started
+                firstShareTask: completed
+                referralCode: MU2K9X7P
+                referredBy: null
+                referredUsers:
+                - 660e8400-e29b-41d4-a716-446655440001
+      tags:
+      - 灵感值
+      security:
+      - bearer: []
+  /api/credits/my-code:
+    get:
+      operationId: CreditsController_getMyReferralCode
+      summary: 获取我的推荐码
+      description: 获取当前用户的推荐码和过期时间。
+      parameters: []
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                code: MU2K9X7P
+                expiresAt: '2026-04-24T00:00:00.000Z'
+        '404':
+          description: 推荐码不存在
+      tags:
+      - 灵感值
+      security:
+      - bearer: []
+  /api/credits/apply-code:
+    post:
+      operationId: CreditsController_applyReferralCode
+      summary: 输入推荐码
+      description: 输入推荐码，双方获得奖励。被推荐人立即获得10个灵感值，推荐人在被推荐人首次创作后获得5个灵感值。
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyReferralCodeDto'
+      responses:
+        '200':
+          description: 使用成功
+          content:
+            application/json:
+              example:
+                credits: 23
+                message: 获得15个灵感值
+        '400':
+          description: 推荐码无效或已使用过
+          content:
+            application/json:
+              example:
+                statusCode: 400
+                message: 已使用过推荐码
+                error: Bad Request
+      tags:
+      - 灵感值
+      security:
+      - bearer: []
+  /api/credits/daily-login:
+    post:
+      operationId: CreditsController_claimDailyLoginReward
+      summary: 领取每日登录奖励
+      description: 每天首次登录后调用此接口领取3个灵感值。每日只能领取一次，凌晨0点重置。
+      parameters: []
+      responses:
+        '200':
+          description: 领取成功
+          content:
+            application/json:
+              example:
+                credits: 26
+                message: 获得3个灵感值
+        '400':
+          description: 今日已领取
+          content:
+            application/json:
+              example:
+                statusCode: 400
+                message: 今日已领取
+                error: Bad Request
+      tags:
+      - 灵感值
+      security:
+      - bearer: []
+  /api/credits/history:
+    get:
+      operationId: CreditsController_getCreditHistory
+      summary: 获取灵感值变动历史
+      description: 获取灵感值的收支历史记录，支持分页。
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: 页码
+        schema:
+          default: 1
+          example: 1
+          type: number
+      - name: pageSize
+        required: false
+        in: query
+        description: 每页数量
+        schema:
+          default: 20
+          example: 20
+          type: number
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                items:
+                - id: 770e8400-e29b-41d4-a716-446655440000
+                  changeType: earn
+                  amount: 3
+                  reason: daily_login
+                  description: 每日登录奖励
+                  createdAt: '2026-03-25T10:00:00.000Z'
+                - id: 770e8400-e29b-41d4-a716-446655440001
+                  changeType: spend
+                  amount: 1
+                  reason: create_music
+                  description: 创建音乐消耗
+                  createdAt: '2026-03-25T09:00:00.000Z'
+                total: 15
+      tags:
+      - 灵感值
+      security:
+      - bearer: []
+  /api/credits/tasks:
+    get:
+      operationId: CreditsController_getTasks
+      summary: 获取任务列表
+      description: 获取所有任务及完成状态，包括每日登录、推荐码、版权登记、首次分享等任务。
+      parameters: []
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                items:
+                - id: daily_login
+                  name: 每日登录
+                  description: 每天登录领取灵感值
+                  reward: 3
+                  completed: true
+                  canClaim: false
+                - id: referral_code
+                  name: 输入推荐码
+                  description: 输入推荐码获得灵感值
+                  reward: 15
+                  completed: true
+                  canClaim: false
+                - id: copyright_registration
+                  name: 版权登记
+                  description: 完成版权信息填写
+                  reward: 10
+                  completed: false
+                  canClaim: true
+                - id: first_share
+                  name: 首次分享
+                  description: 首次分享音乐到发现广场
+                  reward: 5
+                  completed: true
+                  canClaim: false
+      tags:
+      - 灵感值
+      security:
+      - bearer: []
+  /api/credits/referral-stats:
+    get:
+      operationId: CreditsController_getReferralStats
+      summary: 获取推荐统计
+      description: 获取推荐相关统计，包括推荐码、已邀请人数、已获得奖励等。
+      parameters: []
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                referralCode: MU2K9X7P
+                totalInvited: 3
+                totalEarned: 15
+      tags:
+      - 灵感值
+      security:
+      - bearer: []
+  /api/users/me:
+    get:
+      operationId: UserController_getCurrentUserDetailed
+      summary: 获取当前用户详细信息
+      description: 获取当前登录用户的完整个人资料，包括敏感信息如邮箱、实名信息存储策略等。
+      parameters: []
+      responses:
+        '200':
+          description: 获取成功
+          example:
+            id: 550e8400-e29b-41d4-a716-446655440000
+            name: 张三
+            email: user@example.com
+            avatar: https://example.com/avatar.jpg
+            role: user
+            musicCount: 10
+            certifiedCount: 5
+            favoriteCount: 20
+            followersCount: 100
+            followingCount: 50
+            createdAt: '2024-01-01T00:00:00.000Z'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInfoDto'
+              example:
+                id: 550e8400-e29b-41d4-a716-446655440000
+                name: 张三
+                email: user@example.com
+                avatar: https://example.com/avatar.jpg
+                role: user
+                musicCount: 10
+                certifiedCount: 5
+                favoriteCount: 20
+                followersCount: 100
+                followingCount: 50
+                createdAt: '2024-01-01T00:00:00.000Z'
+        '401':
+          description: 未授权
+          content:
+            application/json:
+              example:
+                statusCode: 401
+                message: Unauthorized
+                error: Unauthorized
+      tags:
+      - 用户
+      security:
+      - bearer: []
+  /api/users/me/creator-info-storage:
+    put:
+      operationId: UserController_updateCreatorInfoStorage
+      summary: 更新实名信息保存策略
+      description: 更新创作者实名信息的存储策略。当前阶段该接口只切换 local_only / server_encrypted；身份字段规范化、字段顺序和
+        identityHash 由前端负责，后端只负责保险箱托管。完整保险箱设计见 docs/CREATOR_IDENTITY_VAULT_MINIMAL_DESIGN.md。
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCreatorInfoStorageDto'
+      responses:
+        '200':
+          description: 更新成功
+          example:
+            message: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 更新成功
+        '400':
+          description: 请求参数错误
+          content:
+            application/json:
+              example:
+                statusCode: 400
+                message:
+                - 'storageMode must be one of the following values: local_only, server_encrypted'
+                error: Bad Request
+        '401':
+          description: 未授权
+          content:
+            application/json:
+              example:
+                statusCode: 401
+                message: Unauthorized
+                error: Unauthorized
+      tags:
+      - 用户
+      security:
+      - bearer: []
+  /api/users/me/creator-identity-vault:
+    get:
+      operationId: UserController_getCreatorIdentityVaultStatus
+      summary: 获取创作者身份保险箱状态
+      description: 返回当前用户创作者身份保险箱的状态元数据。当前阶段前端负责身份字段规范化、字段顺序、canonical payload 与 identityHash
+        生成；后端只负责保存状态、密文托管与恢复。
+      parameters: []
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatorIdentityVaultStatusDto'
+        '401':
+          description: 未授权
+      tags:
+      - 用户
+      security:
+      - bearer: []
+    put:
+      operationId: UserController_upsertCreatorIdentityVault
+      summary: 创建或更新创作者身份保险箱备份
+      description: 上传前端已加密的保险箱密文。当前阶段前端负责身份字段规范化、字段顺序和 identityHash 计算；后端不解析 encryptedPayload
+        内部结构，只保存 schemaVersion、identityHash、payloadChecksum 和密文本身。
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertCreatorIdentityVaultDto'
+      responses:
+        '200':
+          description: 保存成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatorIdentityVaultStatusDto'
+        '401':
+          description: 未授权
+      tags:
+      - 用户
+      security:
+      - bearer: []
+    delete:
+      operationId: UserController_deleteCreatorIdentityVault
+      summary: 删除创作者身份保险箱备份
+      description: 删除服务端加密备份，并将当前保存策略切回 local_only。此操作只影响服务端保险箱，不代表自动删除用户设备本地保存的身份信息。
+      parameters: []
+      responses:
+        '200':
+          description: 删除成功
+          example:
+            message: 创作者身份保险箱已删除
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 创作者身份保险箱已删除
+        '401':
+          description: 未授权
+      tags:
+      - 用户
+      security:
+      - bearer: []
+  /api/users/me/creator-identity-vault/recover:
+    post:
+      operationId: UserController_recoverCreatorIdentityVault
+      summary: 恢复创作者身份保险箱密文
+      description: 返回当前用户最近一次上传的加密保险箱密文，用于新设备恢复。后端仅返回密文与元数据，解密、字段顺序恢复和 identityHash
+        校验由前端完成。
+      parameters: []
+      responses:
+        '200':
+          description: 恢复成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatorIdentityVaultRecoverDto'
+        '404':
+          description: 未找到可恢复的创作者身份备份
+      tags:
+      - 用户
+      security:
+      - bearer: []
+  /api/users/{id}:
+    get:
+      operationId: UserController_getUserProfile
+      summary: 获取用户公开信息
+      description: 获取指定用户的公开资料信息，包括用户名、头像、统计数据等。不包含敏感信息如邮箱。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 用户 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      responses:
+        '200':
+          description: 获取成功
+          example:
+            id: 550e8400-e29b-41d4-a716-446655440000
+            name: 张三
+            avatar: https://example.com/avatar.jpg
+            musicCount: 10
+            certifiedCount: 5
+            followersCount: 100
+            followingCount: 50
+            createdAt: '2024-01-01T00:00:00.000Z'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPublicProfileDto'
+              example:
+                id: 550e8400-e29b-41d4-a716-446655440000
+                name: 张三
+                avatar: https://example.com/avatar.jpg
+                musicCount: 10
+                certifiedCount: 5
+                followersCount: 100
+                followingCount: 50
+                createdAt: '2024-01-01T00:00:00.000Z'
+        '404':
+          description: 用户不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 用户不存在
+                error: Not Found
+      tags:
+      - 用户
+  /api/users/{id}/followers:
+    get:
+      operationId: SocialController_getFollowers
+      summary: 获取粉丝列表
+      description: 获取指定用户的粉丝列表，支持分页。按关注时间倒序排列。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 用户 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: 页码，从1开始
+        schema:
+          default: 1
+          example: 1
+          type: number
+      - name: pageSize
+        required: false
+        in: query
+        description: 每页数量，默认20，最大100
+        schema:
+          default: 20
+          example: 20
+          type: number
+      responses:
+        '200':
+          description: 获取成功
+          example:
+            items:
+            - id: 660e8400-e29b-41d4-a716-446655440001
+              name: 李四
+              avatar: https://example.com/avatar.jpg
+              followedAt: '2024-01-15T00:00:00.000Z'
+            pagination:
+              page: 1
+              pageSize: 20
+              total: 100
+              totalPages: 5
+              hasMore: true
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowListResponseDto'
+              example:
+                items:
+                - id: 660e8400-e29b-41d4-a716-446655440001
+                  name: 李四
+                  avatar: https://example.com/avatar.jpg
+                  followedAt: '2024-01-15T00:00:00.000Z'
+                pagination:
+                  page: 1
+                  pageSize: 20
+                  total: 100
+                  totalPages: 5
+                  hasMore: true
+      tags:
+      - 社交
+  /api/users/{id}/following:
+    get:
+      operationId: SocialController_getFollowing
+      summary: 获取关注列表
+      description: 获取指定用户关注的用户列表，支持分页。按关注时间倒序排列。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 用户 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: 页码，从1开始
+        schema:
+          default: 1
+          example: 1
+          type: number
+      - name: pageSize
+        required: false
+        in: query
+        description: 每页数量，默认20，最大100
+        schema:
+          default: 20
+          example: 20
+          type: number
+      responses:
+        '200':
+          description: 获取成功
+          example:
+            items:
+            - id: 660e8400-e29b-41d4-a716-446655440002
+              name: 王五
+              avatar: https://example.com/avatar2.jpg
+              followedAt: '2024-01-16T00:00:00.000Z'
+            pagination:
+              page: 1
+              pageSize: 20
+              total: 50
+              totalPages: 3
+              hasMore: true
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowListResponseDto'
+              example:
+                items:
+                - id: 660e8400-e29b-41d4-a716-446655440002
+                  name: 王五
+                  avatar: https://example.com/avatar2.jpg
+                  followedAt: '2024-01-16T00:00:00.000Z'
+                pagination:
+                  page: 1
+                  pageSize: 20
+                  total: 50
+                  totalPages: 3
+                  hasMore: true
+      tags:
+      - 社交
+  /api/musics/{id}/resonances:
+    post:
+      operationId: SocialController_createResonance
+      summary: 创建共鸣
+      description: 对音乐产生共鸣。共鸣表示这首音乐与你的情绪产生了共鸣。每个用户对每首音乐只能产生一次共鸣。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      responses:
+        '200':
+          description: 共鸣成功
+          example:
+            message: 共鸣成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 共鸣成功
+        '400':
+          description: 已经共鸣过
+          content:
+            application/json:
+              example:
+                statusCode: 400
+                message: 已经对该音乐产生过共鸣
+                error: Bad Request
+        '404':
+          description: 音乐不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 音乐不存在
+                error: Not Found
+      tags:
+      - 社交
+      security:
+      - bearer: []
+    delete:
+      operationId: SocialController_removeResonance
+      summary: 取消共鸣
+      description: 取消对音乐的共鸣。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      responses:
+        '200':
+          description: 取消共鸣成功
+          example:
+            message: 取消共鸣成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 取消共鸣成功
+        '404':
+          description: 未产生过共鸣
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 未产生过共鸣
+                error: Not Found
+      tags:
+      - 社交
+      security:
+      - bearer: []
+  /api/musics/{id}/favorites:
+    post:
+      operationId: SocialController_createFavorite
+      summary: 收藏音乐
+      description: 收藏一首音乐到个人收藏夹。每个用户对每首音乐只能收藏一次。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      responses:
+        '200':
+          description: 收藏成功
+          example:
+            message: 收藏成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 收藏成功
+        '400':
+          description: 已经收藏过
+          content:
+            application/json:
+              example:
+                statusCode: 400
+                message: 已经收藏过该音乐
+                error: Bad Request
+        '404':
+          description: 音乐不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 音乐不存在
+                error: Not Found
+      tags:
+      - 社交
+      security:
+      - bearer: []
+    delete:
+      operationId: SocialController_removeFavorite
+      summary: 取消收藏
+      description: 取消收藏音乐。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      responses:
+        '200':
+          description: 取消收藏成功
+          example:
+            message: 取消收藏成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 取消收藏成功
+        '404':
+          description: 未收藏过
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 未收藏过该音乐
+                error: Not Found
+      tags:
+      - 社交
+      security:
+      - bearer: []
+  /api/users/{id}/follow:
+    post:
+      operationId: SocialController_createFollow
+      summary: 关注用户
+      description: 关注一个用户。关注后可以在关注列表中看到对方的动态。不能关注自己。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 目标用户 ID
+        schema:
+          format: uuid
+          example: 660e8400-e29b-41d4-a716-446655440001
+          type: string
+      responses:
+        '200':
+          description: 关注成功
+          example:
+            message: 关注成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 关注成功
+        '400':
+          description: 已经关注过或不能关注自己
+        '404':
+          description: 用户不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 用户不存在
+                error: Not Found
+      tags:
+      - 社交
+      security:
+      - bearer: []
+    delete:
+      operationId: SocialController_removeFollow
+      summary: 取消关注
+      description: 取消关注用户。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 目标用户 ID
+        schema:
+          format: uuid
+          example: 660e8400-e29b-41d4-a716-446655440001
+          type: string
+      responses:
+        '200':
+          description: 取消关注成功
+          example:
+            message: 取消关注成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 取消关注成功
+        '404':
+          description: 未关注过
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 未关注过该用户
+                error: Not Found
+      tags:
+      - 社交
+      security:
+      - bearer: []
+  /api/meta/emotions:
+    get:
+      operationId: MusicController_getEmotionMetadata
+      summary: 获取情绪元数据
+      description: 返回前端可直接使用的情绪选项，包含英文枚举值、本地化标签和主题配置。
+      parameters:
+      - name: Accept-Language
+        in: header
+        description: 语言请求头，支持 zh-CN / en-US，未传默认 en
+        required: false
+        schema:
+          type: string
+      - name: lang
+        required: false
+        in: query
+        description: 响应语言，优先于 Accept-Language 请求头
+        schema:
+          enum:
+          - zh
+          - en
+          type: string
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmotionMetadataListResponseDto'
+      tags:
+      - 音乐
+  /api/meta/scenes:
+    get:
+      operationId: MusicController_getSceneMetadata
+      summary: 获取场景元数据
+      description: 返回前端可直接使用的场景选项，包含英文枚举值和本地化标签。
+      parameters:
+      - name: Accept-Language
+        in: header
+        description: 语言请求头，支持 zh-CN / en-US，未传默认 en
+        required: false
+        schema:
+          type: string
+      - name: lang
+        required: false
+        in: query
+        description: 响应语言，优先于 Accept-Language 请求头
+        schema:
+          enum:
+          - zh
+          - en
+          type: string
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SceneMetadataListResponseDto'
+      tags:
+      - 音乐
+  /api/meta/presets:
+    get:
+      operationId: MusicController_getPresetsMetadata
+      summary: 获取聚合预设配置
+      description: 聚合返回情绪、场景、风格、乐器、节奏等基础配置，用于替代前端硬编码；配置来自数据库，数据库不可用时自动回退到内置常量。
+      parameters:
+      - name: Accept-Language
+        in: header
+        description: 语言请求头，支持 zh-CN / en-US，未传默认 en
+        required: false
+        schema:
+          type: string
+      - name: lang
+        required: false
+        in: query
+        description: 响应语言，优先于 Accept-Language 请求头
+        schema:
+          enum:
+          - zh
+          - en
+          type: string
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PresetsMetadataResponseDto'
+      tags:
+      - 音乐
+  /api/meta/mood-scenes:
+    get:
+      operationId: MusicController_getMoodScenesMetadata
+      summary: 获取情绪场景预设组合
+      description: 返回后端管理的情绪+场景预设组合。Lite 版仅暴露前端可见 defaults，不暴露内部 musicParams。
+      parameters:
+      - name: Accept-Language
+        in: header
+        description: 语言请求头，支持 zh-CN / en-US，未传默认 en
+        required: false
+        schema:
+          type: string
+      - name: lang
+        required: false
+        in: query
+        description: 响应语言，优先于 Accept-Language 请求头
+        schema:
+          enum:
+          - zh
+          - en
+          type: string
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoodSceneMetadataListResponseDto'
+      tags:
+      - 音乐
+  /api/music-generations:
+    post:
+      operationId: MusicController_createGenerationJob
+      summary: 创建音乐生成任务
+      description: 提交一个音乐生成任务。任务会异步处理，返回任务 ID 和初始状态。使用返回的 jobId 查询任务状态。每次创建音乐消耗1个灵感值，每日上限50个。
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMusicGenerationDto'
+      responses:
+        '202':
+          description: 任务已创建
+          example:
+            jobId: 550e8400-e29b-41d4-a716-446655440000
+            status: pending
+            statusMessage: 任务已提交，等待处理
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MusicGenerationJobDto'
+              example:
+                jobId: 550e8400-e29b-41d4-a716-446655440000
+                status: pending
+                statusMessage: 任务已提交，等待处理
+        '400':
+          description: 灵感值不足或请求参数错误
+          content:
+            application/json:
+              example:
+                statusCode: 400
+                message: 灵感值不足
+                error: Bad Request
+        '401':
+          description: 未授权
+          content:
+            application/json:
+              example:
+                statusCode: 401
+                message: Unauthorized
+                error: Unauthorized
+      tags:
+      - 音乐
+      security:
+      - bearer: []
+  /api/music-generations/{jobId}:
+    get:
+      operationId: MusicController_getGenerationJob
+      summary: 查询生成任务状态
+      description: 查询音乐生成任务的状态和进度。任务状态包括：pending（等待中）、processing（处理中）、completed（已完成）、failed（失败）。
+      parameters:
+      - name: jobId
+        required: true
+        in: path
+        description: 任务 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      responses:
+        '200':
+          description: 任务信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MusicGenerationJobDto'
+        '401':
+          description: 未授权
+          content:
+            application/json:
+              example:
+                statusCode: 401
+                message: Unauthorized
+                error: Unauthorized
+        '404':
+          description: 任务不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 任务不存在
+                error: Not Found
+      tags:
+      - 音乐
+      security:
+      - bearer: []
+  /api/musics:
+    get:
+      operationId: MusicController_getMusicList
+      summary: 获取音乐列表
+      description: 获取音乐列表，支持多种查询方式：发现页（discover）、我的音乐（my）、收藏（favorites）。支持按热门、最新、共鸣数排序。
+      parameters:
+      - name: type
+        required: false
+        in: query
+        description: 列表类型：discover-发现页公开音乐，my-我创建的音乐，favorites-我收藏的音乐
+        schema:
+          enum:
+          - discover
+          - my
+          - favorites
+          type: string
+      - name: sort
+        required: false
+        in: query
+        description: 排序方式：hot-按热度（播放+收藏），latest-按时间，resonance-按共鸣数
+        schema:
+          enum:
+          - hot
+          - latest
+          - resonance
+          type: string
+      - name: emotionTag
+        required: false
+        in: query
+        description: 情绪标签筛选
+        schema:
+          example: happy
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: 搜索关键词（标题、描述）
+        schema:
+          example: 快乐
+          type: string
+      - name: lang
+        required: false
+        in: query
+        description: 响应语言，优先于 Accept-Language 请求头
+        schema:
+          enum:
+          - zh
+          - en
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: 页码，从1开始
+        schema:
+          default: 1
+          example: 1
+          type: number
+      - name: pageSize
+        required: false
+        in: query
+        description: 每页数量，默认20，最大100
+        schema:
+          default: 20
+          example: 20
+          type: number
+      - name: Accept-Language
+        in: header
+        description: 语言请求头，支持 zh-CN / en-US，未传默认 en
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 获取成功
+          example:
+            items:
+            - id: 550e8400-e29b-41d4-a716-446655440000
+              title: 阳光明媚的午后
+              description: 一首轻快愉悦的音乐，适合阳光明媚的午后聆听
+              tags:
+              - happy
+              - 快乐
+              - 阳光
+              - 午后
+              emotionType: happy
+              emotionLabel: 快乐
+              scenePreset: coffee_shop
+              sceneLabel: 咖啡厅
+              style: pop
+              themeConfig:
+                themeId: emotion-happy
+                themeVersion: 1
+                visualSeed: 123456789
+                primaryColor: '#FBBF24'
+                secondaryColor: '#F97316'
+                gradientDirection: 135deg
+                particleType: default
+              duration: 180
+              audioUrl: https://storage.example.com/music/xxx.mp3
+              visibility: Public
+              isCertified: false
+              resonanceCount: 156
+              favoriteCount: 89
+              playCount: 1234
+              author:
+                id: 660e8400-e29b-41d4-a716-446655440001
+                name: 音乐达人
+                avatar: https://example.com/avatar.jpg
+              createdAt: '2024-01-01T00:00:00.000Z'
+            pagination:
+              page: 1
+              pageSize: 20
+              total: 500
+              totalPages: 25
+              hasMore: true
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MusicListResponseDto'
+              example:
+                items:
+                - id: 550e8400-e29b-41d4-a716-446655440000
+                  title: 阳光明媚的午后
+                  description: 一首轻快愉悦的音乐，适合阳光明媚的午后聆听
+                  tags:
+                  - happy
+                  - 快乐
+                  - 阳光
+                  - 午后
+                  emotionType: happy
+                  emotionLabel: 快乐
+                  scenePreset: coffee_shop
+                  sceneLabel: 咖啡厅
+                  style: pop
+                  themeConfig:
+                    themeId: emotion-happy
+                    themeVersion: 1
+                    visualSeed: 123456789
+                    primaryColor: '#FBBF24'
+                    secondaryColor: '#F97316'
+                    gradientDirection: 135deg
+                    particleType: default
+                  duration: 180
+                  audioUrl: https://storage.example.com/music/xxx.mp3
+                  visibility: Public
+                  isCertified: false
+                  resonanceCount: 156
+                  favoriteCount: 89
+                  playCount: 1234
+                  author:
+                    id: 660e8400-e29b-41d4-a716-446655440001
+                    name: 音乐达人
+                    avatar: https://example.com/avatar.jpg
+                  createdAt: '2024-01-01T00:00:00.000Z'
+                pagination:
+                  page: 1
+                  pageSize: 20
+                  total: 500
+                  totalPages: 25
+                  hasMore: true
+      tags:
+      - 音乐
+  /api/musics/{id}:
+    get:
+      operationId: MusicController_getMusicById
+      summary: 获取音乐详情
+      description: 获取指定音乐的详细信息。私有音乐仅创作者可访问，分享的音乐可通过 shareToken 访问。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      - name: shareToken
+        required: false
+        in: query
+        description: 分享令牌（访问分享的音乐时需要）
+        schema:
+          example: abc123xyz
+          type: string
+      - name: Accept-Language
+        in: header
+        description: 语言请求头，支持 zh-CN / en-US，未传默认 en
+        required: false
+        schema:
+          type: string
+      - name: lang
+        required: false
+        in: query
+        description: 响应语言，优先于 Accept-Language 请求头
+        schema:
+          enum:
+          - zh
+          - en
+          type: string
+      responses:
+        '200':
+          description: 获取成功
+          example:
+            id: 550e8400-e29b-41d4-a716-446655440000
+            title: 阳光明媚的午后
+            description: 一首轻快愉悦的音乐，适合阳光明媚的午后聆听
+            tags:
+            - happy
+            - 快乐
+            - 阳光
+            - 午后
+            emotionType: happy
+            emotionLabel: 快乐
+            scenePreset: coffee_shop
+            sceneLabel: 咖啡厅
+            style: pop
+            moodSceneId: 0d4067e8-d1d5-434c-bb5f-c19a2dbc883d
+            generationConfig:
+              emotionTag: happy
+              scenePreset: coffee_shop
+              style: pop
+              instruments:
+              - piano
+              - drums
+              tempo: medium
+              duration: 30
+              weather: sunny
+              timeOfDay: afternoon
+              activity: working
+              location: coffee_shop
+              lyricLanguage: en
+            themeConfig:
+              themeId: emotion-happy
+              themeVersion: 1
+              visualSeed: 123456789
+              primaryColor: '#FBBF24'
+              secondaryColor: '#F97316'
+              gradientDirection: 135deg
+              particleType: default
+            duration: 180
+            audioUrl: https://storage.example.com/music/xxx.mp3
+            visibility: Public
+            isCertified: true
+            certificateId: CERT-20240326-001
+            resonanceCount: 156
+            favoriteCount: 89
+            playCount: 1234
+            author:
+              id: 660e8400-e29b-41d4-a716-446655440001
+              name: 音乐达人
+              avatar: https://example.com/avatar.jpg
+            createdAt: '2024-01-01T00:00:00.000Z'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MusicInfoDto'
+              example:
+                id: 550e8400-e29b-41d4-a716-446655440000
+                title: 阳光明媚的午后
+                description: 一首轻快愉悦的音乐，适合阳光明媚的午后聆听
+                tags:
+                - happy
+                - 快乐
+                - 阳光
+                - 午后
+                emotionType: happy
+                emotionLabel: 快乐
+                scenePreset: coffee_shop
+                sceneLabel: 咖啡厅
+                style: pop
+                moodSceneId: 0d4067e8-d1d5-434c-bb5f-c19a2dbc883d
+                generationConfig:
+                  emotionTag: happy
+                  scenePreset: coffee_shop
+                  style: pop
+                  instruments:
+                  - piano
+                  - drums
+                  tempo: medium
+                  duration: 30
+                  weather: sunny
+                  timeOfDay: afternoon
+                  activity: working
+                  location: coffee_shop
+                  lyricLanguage: en
+                themeConfig:
+                  themeId: emotion-happy
+                  themeVersion: 1
+                  visualSeed: 123456789
+                  primaryColor: '#FBBF24'
+                  secondaryColor: '#F97316'
+                  gradientDirection: 135deg
+                  particleType: default
+                duration: 180
+                audioUrl: https://storage.example.com/music/xxx.mp3
+                visibility: Public
+                isCertified: true
+                certificateId: CERT-20240326-001
+                resonanceCount: 156
+                favoriteCount: 89
+                playCount: 1234
+                author:
+                  id: 660e8400-e29b-41d4-a716-446655440001
+                  name: 音乐达人
+                  avatar: https://example.com/avatar.jpg
+                createdAt: '2024-01-01T00:00:00.000Z'
+        '403':
+          description: 无权访问
+          content:
+            application/json:
+              example:
+                statusCode: 403
+                message: 无权访问此音乐
+                error: Forbidden
+        '404':
+          description: 音乐不存在或无权访问
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 音乐不存在
+                error: Not Found
+      tags:
+      - 音乐
+    delete:
+      operationId: MusicController_deleteMusic
+      summary: 删除音乐
+      description: 删除指定的音乐。仅创作者可以删除自己的音乐。删除后音乐文件和关联数据将被永久删除。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      responses:
+        '200':
+          description: 删除成功
+          example:
+            message: 删除成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 删除成功
+        '403':
+          description: 无权删除
+          content:
+            application/json:
+              example:
+                statusCode: 403
+                message: 无权删除此音乐
+                error: Forbidden
+        '404':
+          description: 音乐不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 音乐不存在
+                error: Not Found
+      tags:
+      - 音乐
+      security:
+      - bearer: []
+  /api/musics/{id}/share-links:
+    post:
+      operationId: MusicController_createShareLink
+      summary: 生成分享链接
+      description: 为指定音乐生成一个分享链接。分享链接可以允许他人访问私有或未发布的音乐。链接有效期默认为7天。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateShareLinkDto'
+      responses:
+        '201':
+          description: 分享链接已生成
+          example:
+            shareToken: abc123xyz456
+            shareUrl: https://app.example.com/share/abc123xyz456
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareLinkResponseDto'
+              example:
+                shareToken: abc123xyz456
+                shareUrl: https://app.example.com/share/abc123xyz456
+        '403':
+          description: 无权分享
+          content:
+            application/json:
+              example:
+                statusCode: 403
+                message: 无权分享此音乐
+                error: Forbidden
+        '404':
+          description: 音乐不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 音乐不存在
+                error: Not Found
+      tags:
+      - 音乐
+      security:
+      - bearer: []
+  /api/musics/{id}/publish:
+    post:
+      operationId: MusicController_publishToDiscover
+      summary: 发布到发现页
+      description: 将音乐发布到发现页，使其对所有用户可见。发布后音乐的 visibility 将变为 public。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      responses:
+        '200':
+          description: 发布成功
+          example:
+            message: 发布成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 发布成功
+        '403':
+          description: 无权发布
+          content:
+            application/json:
+              example:
+                statusCode: 403
+                message: 无权发布此音乐
+                error: Forbidden
+        '404':
+          description: 音乐不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 音乐不存在
+                error: Not Found
+      tags:
+      - 音乐
+      security:
+      - bearer: []
+  /api/musics/{id}/unpublish:
+    post:
+      operationId: MusicController_unpublish
+      summary: 取消发布
+      description: 将音乐从发现页撤下，变为私有状态。已分享的链接仍然有效。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      responses:
+        '200':
+          description: 取消发布成功
+          example:
+            message: 取消发布成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 取消发布成功
+        '404':
+          description: 音乐不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 音乐不存在
+                error: Not Found
+      tags:
+      - 音乐
+      security:
+      - bearer: []
+  /api/musics/{id}/unshare:
+    post:
+      operationId: MusicController_unshare
+      summary: 取消分享
+      description: 取消音乐的分享状态，使所有分享链接失效。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      responses:
+        '200':
+          description: 取消分享成功
+          example:
+            message: 取消分享成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 取消分享成功
+        '404':
+          description: 音乐不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 音乐不存在
+                error: Not Found
+      tags:
+      - 音乐
+      security:
+      - bearer: []
+  /api/share/{token}:
+    get:
+      operationId: MusicController_getMusicByShareToken
+      summary: 通过分享链接访问
+      description: 通过分享令牌访问音乐。即使音乐是私有的，持有有效分享令牌的用户也可以访问。
+      parameters:
+      - name: token
+        required: true
+        in: path
+        description: 分享令牌
+        schema:
+          example: abc123xyz456
+          type: string
+      - name: Accept-Language
+        in: header
+        description: 语言请求头，支持 zh-CN / en-US，未传默认 en
+        required: false
+        schema:
+          type: string
+      - name: lang
+        required: false
+        in: query
+        description: 响应语言，优先于 Accept-Language 请求头
+        schema:
+          enum:
+          - zh
+          - en
+          type: string
+      responses:
+        '200':
+          description: 获取成功
+          example:
+            id: 550e8400-e29b-41d4-a716-446655440000
+            title: 阳光明媚的午后
+            description: 一首轻快愉悦的音乐
+            tags:
+            - happy
+            - 快乐
+            - 阳光
+            - 午后
+            emotionType: happy
+            emotionLabel: 快乐
+            scenePreset: coffee_shop
+            sceneLabel: 咖啡厅
+            style: pop
+            themeConfig:
+              themeId: emotion-happy
+              themeVersion: 1
+              visualSeed: 123456789
+              primaryColor: '#FBBF24'
+              secondaryColor: '#F97316'
+              gradientDirection: 135deg
+              particleType: default
+            duration: 180
+            audioUrl: https://storage.example.com/music/xxx.mp3
+            visibility: Shared
+            isCertified: false
+            resonanceCount: 156
+            favoriteCount: 89
+            playCount: 1234
+            author:
+              id: 660e8400-e29b-41d4-a716-446655440001
+              name: 音乐达人
+              avatar: https://example.com/avatar.jpg
+            createdAt: '2024-01-01T00:00:00.000Z'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MusicInfoDto'
+              example:
+                id: 550e8400-e29b-41d4-a716-446655440000
+                title: 阳光明媚的午后
+                description: 一首轻快愉悦的音乐
+                tags:
+                - happy
+                - 快乐
+                - 阳光
+                - 午后
+                emotionType: happy
+                emotionLabel: 快乐
+                scenePreset: coffee_shop
+                sceneLabel: 咖啡厅
+                style: pop
+                themeConfig:
+                  themeId: emotion-happy
+                  themeVersion: 1
+                  visualSeed: 123456789
+                  primaryColor: '#FBBF24'
+                  secondaryColor: '#F97316'
+                  gradientDirection: 135deg
+                  particleType: default
+                duration: 180
+                audioUrl: https://storage.example.com/music/xxx.mp3
+                visibility: Shared
+                isCertified: false
+                resonanceCount: 156
+                favoriteCount: 89
+                playCount: 1234
+                author:
+                  id: 660e8400-e29b-41d4-a716-446655440001
+                  name: 音乐达人
+                  avatar: https://example.com/avatar.jpg
+                createdAt: '2024-01-01T00:00:00.000Z'
+        '404':
+          description: 分享链接无效或已过期
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 分享链接无效或已过期
+                error: Not Found
+      tags:
+      - 音乐
+  /api/storage/upload:
+    post:
+      operationId: StorageController_uploadFile
+      summary: 上传文件
+      description: 上传音频文件到云存储。支持 MP3、WAV、AAC 等常见音频格式。单文件大小限制为 50MB。
+      parameters: []
+      requestBody:
+        required: true
+        description: 要上传的音频文件
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: 音频文件 (最大 50MB)
+      responses:
+        '201':
+          description: 上传成功
+          content:
+            application/json:
+              example:
+                url: https://storage.example.com/audio/2026/03/25/example.mp3
+                key: audio/2026/03/25/example.mp3
+                size: 5242880
+                mimeType: audio/mpeg
+                uploadedAt: '2024-01-15T00:00:00.000Z'
+        '400':
+          description: 文件类型不支持或文件过大
+          content:
+            application/json:
+              example:
+                statusCode: 400
+                message: 不支持的文件类型
+                error: Bad Request
+        '401':
+          description: 未授权
+          content:
+            application/json:
+              example:
+                statusCode: 401
+                message: Unauthorized
+                error: Unauthorized
+      tags:
+      - 存储
+      security:
+      - bearer: []
+  /api/storage/presigned-url:
+    post:
+      operationId: StorageController_getPresignedUrl
+      summary: 获取预签名上传 URL
+      description: 获取一个预签名的上传 URL，客户端可以直接使用该 URL 上传文件到云存储，无需通过服务器中转。预签名 URL 有效期为 1
+        小时。
+      parameters: []
+      responses:
+        '200':
+          description: 获取预签名 URL 成功
+          content:
+            application/json:
+              example:
+                uploadUrl: https://storage.example.com/presigned/upload?signature=xxx&expires=xxx
+                key: audio/2026/03/25/example.mp3
+                expiresAt: '2024-01-15T01:00:00.000Z'
+        '400':
+          description: 请求参数错误
+          content:
+            application/json:
+              example:
+                statusCode: 400
+                message: 不支持的文件类型
+                error: Bad Request
+      tags:
+      - 存储
+      security:
+      - bearer: []
+  /api/wallet-bindings/prepare:
+    post:
+      operationId: CopyrightController_prepareWalletBinding
+      summary: 准备钱包绑定
+      description: 准备钱包绑定操作，返回待签名的数据。用户需要使用私钥对该数据进行签名，然后将签名提交到绑定接口。
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrepareBindWalletDto'
+      responses:
+        '200':
+          description: 获取待签名数据成功
+          content:
+            application/json:
+              example:
+                walletAddress: '0x1234567890abcdef'
+                message: Sign this message to bind your wallet...
+                nonce: random_nonce_value
+      tags:
+      - 版权
+      security:
+      - bearer: []
+  /api/wallet-bindings:
+    post:
+      operationId: CopyrightController_bindWallet
+      summary: 绑定钱包
+      description: 提交钱包签名，完成钱包与账户的绑定。绑定后可以使用该钱包进行版权相关的区块链操作。
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BindWalletDto'
+      responses:
+        '201':
+          description: 钱包绑定成功
+          content:
+            application/json:
+              example:
+                walletAddress: '0x1234567890abcdef'
+                boundAt: '2024-01-15T00:00:00.000Z'
+        '400':
+          description: 签名验证失败
+          content:
+            application/json:
+              example:
+                statusCode: 400
+                message: 签名验证失败
+                error: Bad Request
+      tags:
+      - 版权
+      security:
+      - bearer: []
+  /api/me/wallet-binding:
+    get:
+      operationId: CopyrightController_getWalletBinding
+      summary: 获取钱包绑定状态
+      description: 获取当前用户的钱包绑定信息，包括绑定状态和钱包地址。
+      parameters: []
+      responses:
+        '200':
+          description: 已绑定钱包
+          content:
+            application/json:
+              example:
+                walletAddress: '0x1234567890abcdef'
+                isBound: true
+                boundAt: '2024-01-15T00:00:00.000Z'
+      tags:
+      - 版权
+      security:
+      - bearer: []
+  /api/musics/{id}/copyright-claims/prepare:
+    post:
+      operationId: CopyrightController_prepareClaim
+      summary: 准备版权声明（获取待签名数据）
+      description: 为音乐版权声明准备待签名的数据。默认优先使用 creator-identity-vault 中保存的 identityHash
+        作为 PUID；如果当前账号尚未保存 identityHash，可在本次请求里显式传入 puid。后端会基于音乐计算 AUID 和 RUID，并缓存
+        challenge，上送签名时不需要再重复提交 AUID/PUID/nonce/有效时间。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      requestBody:
+        required: false
+        description: 可选请求体。通常无需传值，后端会默认使用 creator-identity-vault 中的 identityHash 作为
+          PUID；仅在未保存身份摘要时，才需要显式传入 puid 兜底。
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrepareClaimDto'
+      responses:
+        '200':
+          description: 获取待签名数据成功
+          content:
+            application/json:
+              example:
+                challengeId: 550e8400-e29b-41d4-a716-446655440099
+                domain:
+                  name: CopyrightRegistry
+                  version: '2'
+                  chainId: 192
+                  verifyingContract: '0x0000000000000000000000000000000000009000'
+                types:
+                  ClaimAuthorization:
+                  - name: ruid
+                    type: bytes32
+                  - name: claimant
+                    type: address
+                  - name: validAfter
+                    type: uint256
+                  - name: validBefore
+                    type: uint256
+                  - name: nonce
+                    type: bytes32
+                value:
+                  ruid: 0xabc123...
+                  claimant: '0x1234567890abcdef1234567890abcdef12345678'
+                  validAfter: 1775000000
+                  validBefore: 1775003600
+                  nonce: 0xdef456...
+        '404':
+          description: 音乐不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 音乐不存在
+                error: Not Found
+      tags:
+      - 版权
+      security:
+      - bearer: []
+  /api/musics/{id}/copyright-claims:
+    post:
+      operationId: CopyrightController_submitClaim
+      summary: 提交版权声明
+      description: 提交版权声明签名。该接口只需要 prepare 阶段返回的 challengeId、当前绑定钱包地址和签名；后端会从缓存 challenge
+        中恢复 ruid/auid/puid、nonce 与有效时间。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitClaimDto'
+      responses:
+        '202':
+          description: 版权声明已提交
+          content:
+            application/json:
+              example:
+                jobId: 550e8400-e29b-41d4-a716-446655440001
+                status: processing
+                message: 版权声明已提交，等待处理
+        '404':
+          description: 音乐不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 音乐不存在
+                error: Not Found
+      tags:
+      - 版权
+      security:
+      - bearer: []
+  /api/musics/{id}/copyright:
+    get:
+      operationId: CopyrightController_getMusicCopyright
+      summary: 获取音乐版权信息
+      description: 获取指定音乐的版权信息，包括版权声明状态、区块链记录等。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                musicId: 550e8400-e29b-41d4-a716-446655440000
+                status: claimed
+                creatorAddress: '0x1234567890abcdef'
+                txHash: '0xabcdef1234567890'
+                claimedAt: '2024-01-15T00:00:00.000Z'
+                metadataHash: QmXoypizjW3WknFiJnKLwHCnL72vedxjQkDDP1mXWo6uco
+        '404':
+          description: 音乐不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 音乐不存在
+                error: Not Found
+      tags:
+      - 版权
+      security:
+      - bearer: []
+  /api/copyright-jobs/{jobId}:
+    get:
+      operationId: CopyrightController_getClaimJob
+      summary: 查询版权确权任务状态
+      description: 查询版权声明或版权发布任务的状态。任务状态包括：pending（等待中）、processing（处理中）、claimed（已确权）、anchored（已上链）、failed（失败）。
+      parameters:
+      - name: jobId
+        required: true
+        in: path
+        description: 任务 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440001
+          type: string
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CopyrightClaimJobStatusDto'
+      tags:
+      - 版权
+      security:
+      - bearer: []
+  /api/musics/{id}/copyright-publishes/prepare:
+    post:
+      operationId: CopyrightController_preparePublish
+      summary: 准备版权发布（获取待签名数据）
+      description: 为音乐版权发布准备待签名数据。publish 阶段不要求前端提交 PUID；后端会从已完成的版权声明记录中取回此前使用的标识，并缓存
+        challenge。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      responses:
+        '200':
+          description: 获取待签名数据成功
+          content:
+            application/json:
+              example:
+                challengeId: 550e8400-e29b-41d4-a716-446655440088
+                domain:
+                  name: CopyrightRegistry
+                  version: '2'
+                  chainId: 192
+                  verifyingContract: '0x0000000000000000000000000000000000009000'
+                types:
+                  PublishAuthorization:
+                  - name: ruid
+                    type: bytes32
+                  - name: auid
+                    type: bytes32
+                  - name: puid
+                    type: bytes32
+                  - name: claimant
+                    type: address
+                  - name: validAfter
+                    type: uint256
+                  - name: validBefore
+                    type: uint256
+                  - name: nonce
+                    type: bytes32
+                value:
+                  ruid: 0xabc123...
+                  auid: 0xdef456...
+                  puid: 0x789abc...
+                  claimant: '0x1234567890abcdef1234567890abcdef12345678'
+                  validAfter: 1775000000
+                  validBefore: 1775003600
+                  nonce: 0xdef456...
+        '400':
+          description: 请先完成版权声明
+          content:
+            application/json:
+              example:
+                statusCode: 400
+                message: 请先完成版权声明
+                error: Bad Request
+      tags:
+      - 版权
+      security:
+      - bearer: []
+  /api/musics/{id}/copyright-publishes:
+    post:
+      operationId: CopyrightController_submitPublish
+      summary: 提交版权发布
+      description: 提交版权发布签名。该接口只需要 prepare 阶段返回的 challengeId、当前绑定钱包地址和签名；后端会从缓存 challenge
+        中恢复 ruid/auid/puid、nonce 与有效时间。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitPublishDto'
+      responses:
+        '202':
+          description: 版权发布已提交
+          content:
+            application/json:
+              example:
+                jobId: 550e8400-e29b-41d4-a716-446655440002
+                status: processing
+                message: 版权发布已提交，等待上链
+        '404':
+          description: 音乐不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 音乐不存在
+                error: Not Found
+      tags:
+      - 版权
+      security:
+      - bearer: []
+  /api/copyright-conflicts:
+    get:
+      operationId: CopyrightController_checkConflict
+      summary: 检测版权冲突
+      description: 通过 AUID（音乐唯一标识符）检测是否存在版权冲突。如果发现冲突，返回冲突详情。
+      parameters:
+      - name: auid
+        required: true
+        in: query
+        description: 音乐唯一标识符 (AUID)
+        schema:
+          example: AU1234567890ABCDEF
+          type: string
+      responses:
+        '200':
+          description: 无冲突
+          content:
+            application/json:
+              example:
+                hasConflict: false
+      tags:
+      - 版权
+      security:
+      - bearer: []
+  /api/admin/dashboard/stats:
+    get:
+      operationId: AdminController_getDashboardStats
+      summary: 获取仪表盘统计数据
+      description: 获取管理后台仪表盘所需的统计数据，包括用户数、音乐数、举报数等关键指标。
+      parameters: []
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                totalUsers: 10000
+                totalMusics: 50000
+                totalReports: 150
+                pendingReports: 25
+                totalGenerationJobs: 100000
+                failedJobs: 500
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/reports:
+    get:
+      operationId: AdminController_getReports
+      summary: 获取举报列表
+      description: 获取用户提交的举报列表，支持按状态和举报类型筛选。
+      parameters:
+      - name: status
+        required: false
+        in: query
+        description: 举报状态筛选
+        schema:
+          enum:
+          - pending
+          - reviewing
+          - resolved
+          - dismissed
+          type: string
+      - name: targetType
+        required: false
+        in: query
+        description: 举报对象类型
+        schema:
+          enum:
+          - music
+          - user
+          - comment
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: 页码
+        schema:
+          default: 1
+          example: 1
+          type: number
+      - name: pageSize
+        required: false
+        in: query
+        description: 每页数量
+        schema:
+          default: 20
+          example: 20
+          type: number
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                items:
+                - id: 770e8400-e29b-41d4-a716-446655440000
+                  reporterId: 660e8400-e29b-41d4-a716-446655440001
+                  targetType: music
+                  targetId: 550e8400-e29b-41d4-a716-446655440000
+                  reason: 内容违规
+                  status: pending
+                  createdAt: '2024-01-15T00:00:00.000Z'
+                pagination:
+                  page: 1
+                  pageSize: 20
+                  total: 150
+                  totalPages: 8
+                  hasMore: true
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/reports/{id}/handle:
+    post:
+      operationId: AdminController_handleReport
+      summary: 处理举报
+      description: 管理员处理用户举报。可执行的操作包括：dismiss（驳回举报）、takedown（下架内容）、ban_user（封禁用户）。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 举报 ID
+        schema:
+          format: uuid
+          example: 770e8400-e29b-41d4-a716-446655440000
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandleReportDto'
+      responses:
+        '200':
+          description: 处理成功
+          example:
+            message: 处理成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 处理成功
+        '404':
+          description: 举报不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 举报不存在
+                error: Not Found
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/musics:
+    get:
+      operationId: AdminController_getMusics
+      summary: 获取音乐列表
+      description: 获取后台管理音乐列表，包含 private/shared/public 在内的全部音乐记录。
+      parameters:
+      - name: search
+        required: false
+        in: query
+        description: 搜索关键词
+        schema:
+          example: uplifting
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: 页码
+        schema:
+          default: 1
+          example: 1
+          type: number
+      - name: pageSize
+        required: false
+        in: query
+        description: 每页数量
+        schema:
+          default: 20
+          example: 20
+          type: number
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                items:
+                - id: 550e8400-e29b-41d4-a716-446655440000
+                  title: uplifting, pop, piano
+                  visibility: Private
+                  moderationStatus: Normal
+                  provider: acestep
+                  moodSceneId: 0d4067e8-d1d5-434c-bb5f-c19a2dbc883d
+                  resonanceCount: 0
+                  author:
+                    id: 660e8400-e29b-41d4-a716-446655440001
+                    name: abel
+                    email: hh@qq.com
+                  createdAt: '2026-03-26T12:06:40.417Z'
+                pagination:
+                  page: 1
+                  pageSize: 20
+                  total: 1
+                  totalPages: 1
+                  hasMore: false
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/musics/{id}:
+    get:
+      operationId: AdminController_getMusicDetail
+      summary: 获取音乐详情
+      description: 获取后台管理用的单曲详情，包含歌词、作者、播放地址、主题与生成信息。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                id: 550e8400-e29b-41d4-a716-446655440000
+                title: Rainy Night Piano
+                description: A calm rainy night piano instrumental
+                lyrics: '[instrumental]'
+                visibility: Private
+                provider: acestep
+                moodSceneId: 5b0ed829-7dab-4786-ab8a-b40460e097ab
+                resolvedConfig:
+                  emotionTag: sad
+                  scenePreset: relaxation
+                  style: cinematic
+                  instruments:
+                  - piano
+                  - synth
+                  tempo: slow
+                  duration: 30
+                  weather: rainy
+                  timeOfDay: evening
+                  activity: commuting_home
+                  location: subway
+                  bpm: 78
+                  key: F
+                  mode: minor
+                  moodWeight: 0.88
+                  complexity: 3
+                  energy: 0.32
+                author:
+                  id: 660e8400-e29b-41d4-a716-446655440001
+                  name: abel
+                  email: hh@qq.com
+        '404':
+          description: 音乐不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 音乐不存在
+                error: Not Found
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/mood-scenes:
+    get:
+      operationId: AdminController_getMoodScenes
+      summary: 获取情绪场景预设列表
+      description: 后台运营侧管理 mood scenes，支持搜索、分页和启用状态筛选。
+      parameters:
+      - name: search
+        required: false
+        in: query
+        description: 搜索 code / 名称 / 描述
+        schema:
+          example: rainy
+          type: string
+      - name: enabled
+        required: false
+        in: query
+        description: 是否启用
+        schema:
+          example: true
+          type: boolean
+      - name: page
+        required: false
+        in: query
+        description: 页码
+        schema:
+          default: 1
+          example: 1
+          type: number
+      - name: pageSize
+        required: false
+        in: query
+        description: 每页数量
+        schema:
+          default: 20
+          example: 20
+          type: number
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                items:
+                - id: 7a90f53a-7f70-4773-a1e8-ec86dfd9264a
+                  code: midnight-insomnia
+                  enabled: true
+                  displayOrder: 1
+                  emoji: 🌙
+                  names:
+                    zh: 深夜失眠
+                    en: Midnight Insomnia
+                  descriptions:
+                    zh: 寂静深夜，思绪很多，适合安静又略带忧郁的氛围。
+                    en: A quiet late-night preset for restless thoughts and gentle
+                      melancholy.
+                  defaults:
+                    emotionType: melancholy
+                    scenePreset: sleep
+                    style: ambient
+                  musicParams:
+                    bpm: 72
+                    key: D
+                    mode: minor
+                pagination:
+                  page: 1
+                  pageSize: 20
+                  total: 5
+                  totalPages: 1
+                  hasMore: false
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+    post:
+      operationId: AdminController_createMoodScene
+      summary: 创建情绪场景预设
+      description: 后台运营创建新的 mood scene 预设，写入数据库并更新配置 manifest。
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMoodSceneDto'
+      responses:
+        '201':
+          description: 创建成功
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/mood-scenes/{id}:
+    get:
+      operationId: AdminController_getMoodSceneDetail
+      summary: 获取情绪场景预设详情
+      description: 获取后台运营侧 mood scene 详情，包含 locales、defaults、musicParams 和 metadata。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: mood scene ID
+        schema:
+          format: uuid
+          example: 7a90f53a-7f70-4773-a1e8-ec86dfd9264a
+          type: string
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                id: 7a90f53a-7f70-4773-a1e8-ec86dfd9264a
+                code: midnight-insomnia
+                enabled: true
+                displayOrder: 1
+                emoji: 🌙
+                names:
+                  zh: 深夜失眠
+                  en: Midnight Insomnia
+                descriptions:
+                  zh: 寂静深夜，思绪很多，适合安静又略带忧郁的氛围。
+                  en: A quiet late-night preset for restless thoughts and gentle melancholy.
+                defaults:
+                  emotionType: melancholy
+                  scenePreset: sleep
+                  style: ambient
+                musicParams:
+                  bpm: 72
+                  key: D
+                  mode: minor
+                  moodWeight: 0.92
+                metadata: {}
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+    put:
+      operationId: AdminController_updateMoodScene
+      summary: 更新情绪场景预设
+      description: 后台运营更新 mood scene 预设，支持修改默认配置、隐藏 music params、排序和启用状态。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: mood scene ID
+        schema:
+          format: uuid
+          example: 7a90f53a-7f70-4773-a1e8-ec86dfd9264a
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMoodSceneDto'
+      responses:
+        '200':
+          description: 更新成功
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/preset-options:
+    get:
+      operationId: AdminController_getPresetOptions
+      summary: 获取基础预设列表
+      description: 后台运营侧管理 Layer 2 基础预设，包括情绪、场景、风格、乐器、节奏、天气和时段。
+      parameters:
+      - name: category
+        required: false
+        in: query
+        description: 基础预设分类
+        schema:
+          enum:
+          - emotion
+          - scene
+          - style
+          - instrument
+          - tempo
+          - weather
+          - time_of_day
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: 搜索 code / 名称 / 描述
+        schema:
+          example: rain
+          type: string
+      - name: enabled
+        required: false
+        in: query
+        description: 是否启用
+        schema:
+          example: true
+          type: boolean
+      - name: page
+        required: false
+        in: query
+        description: 页码
+        schema:
+          default: 1
+          example: 1
+          type: number
+      - name: pageSize
+        required: false
+        in: query
+        description: 每页数量
+        schema:
+          default: 20
+          example: 20
+          type: number
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                items:
+                - id: 7a90f53a-7f70-4773-a1e8-ec86dfd9264a
+                  category: emotion
+                  code: melancholy
+                  enabled: true
+                  displayOrder: 1
+                  icon: 🌧️
+                  names:
+                    zh: 忧郁
+                    en: Melancholy
+                  descriptions:
+                    zh: 适合雨夜和安静独处时刻
+                    en: Ideal for rainy nights and reflective moments.
+                  themeId: emotion-melancholy
+                  themeVersion: 1
+                  primaryColor: '#4F46E5'
+                  secondaryColor: '#9333EA'
+                  gradientDirection: 135deg
+                  particleType: default
+                  metadata:
+                    family: mood
+                pagination:
+                  page: 1
+                  pageSize: 20
+                  total: 8
+                  totalPages: 1
+                  hasMore: false
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+    post:
+      operationId: AdminController_createPresetOption
+      summary: 创建基础预设
+      description: 后台运营创建新的 Layer 2 基础预设，写入数据库并更新 presets manifest。
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePresetOptionDto'
+      responses:
+        '201':
+          description: 创建成功
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/preset-options/{id}:
+    get:
+      operationId: AdminController_getPresetOptionDetail
+      summary: 获取基础预设详情
+      description: 获取后台运营侧 Layer 2 基础预设详情，包含多语言文案、主题字段和 metadata。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 基础预设 ID
+        schema:
+          format: uuid
+          example: 7a90f53a-7f70-4773-a1e8-ec86dfd9264a
+          type: string
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                id: 7a90f53a-7f70-4773-a1e8-ec86dfd9264a
+                category: emotion
+                code: melancholy
+                enabled: true
+                displayOrder: 1
+                icon: 🌧️
+                names:
+                  zh: 忧郁
+                  en: Melancholy
+                descriptions:
+                  zh: 适合雨夜和安静独处时刻
+                  en: Ideal for rainy nights and reflective moments.
+                themeId: emotion-melancholy
+                themeVersion: 1
+                primaryColor: '#4F46E5'
+                secondaryColor: '#9333EA'
+                gradientDirection: 135deg
+                particleType: default
+                metadata:
+                  family: mood
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+    put:
+      operationId: AdminController_updatePresetOption
+      summary: 更新基础预设
+      description: 后台运营更新 Layer 2 基础预设，支持调整文案、排序、启用状态、图标和主题字段。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 基础预设 ID
+        schema:
+          format: uuid
+          example: 7a90f53a-7f70-4773-a1e8-ec86dfd9264a
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePresetOptionDto'
+      responses:
+        '200':
+          description: 更新成功
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/musics/{id}/takedown:
+    post:
+      operationId: AdminController_takedownMusic
+      summary: 下架音乐
+      description: 管理员下架违规音乐。被下架的音乐将不再对普通用户可见。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TakedownMusicDto'
+      responses:
+        '200':
+          description: 下架成功
+          example:
+            message: 下架成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 下架成功
+        '404':
+          description: 音乐不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 音乐不存在
+                error: Not Found
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/musics/{id}/restore:
+    post:
+      operationId: AdminController_restoreMusic
+      summary: 恢复音乐
+      description: 管理员恢复已下架的音乐。恢复后音乐将重新对用户可见。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 音乐 ID
+        schema:
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RestoreMusicDto'
+      responses:
+        '200':
+          description: 恢复成功
+          example:
+            message: 恢复成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 恢复成功
+        '404':
+          description: 音乐不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 音乐不存在
+                error: Not Found
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/users:
+    get:
+      operationId: AdminController_getUsers
+      summary: 获取用户列表
+      description: 获取平台用户列表，支持按用户名或邮箱搜索。
+      parameters:
+      - name: search
+        required: false
+        in: query
+        description: 搜索关键词
+        schema:
+          example: test
+      - name: pageSize
+        required: false
+        in: query
+        description: 每页数量
+        schema:
+          example: 20
+          type: number
+      - name: page
+        required: false
+        in: query
+        description: 页码
+        schema:
+          example: 1
+          type: number
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                items:
+                - id: 660e8400-e29b-41d4-a716-446655440001
+                  name: 测试用户
+                  email: test@emotion.music
+                  role: user
+                  isActive: true
+                  createdAt: '2024-01-15T00:00:00.000Z'
+                pagination:
+                  page: 1
+                  pageSize: 20
+                  total: 100
+                  totalPages: 5
+                  hasMore: true
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/users/{id}/ban:
+    post:
+      operationId: AdminController_banUser
+      summary: 封禁用户
+      description: 管理员封禁违规用户。被封禁的用户将无法登录和使用平台功能。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 用户 ID
+        schema:
+          format: uuid
+          example: 660e8400-e29b-41d4-a716-446655440001
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BanUserDto'
+      responses:
+        '200':
+          description: 封禁成功
+          example:
+            message: 封禁成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 封禁成功
+        '404':
+          description: 用户不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 用户不存在
+                error: Not Found
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/users/{id}/unban:
+    post:
+      operationId: AdminController_unbanUser
+      summary: 解封用户
+      description: 管理员解除对用户的封禁。解封后用户可以正常登录和使用平台功能。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 用户 ID
+        schema:
+          format: uuid
+          example: 660e8400-e29b-41d4-a716-446655440001
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnbanUserDto'
+      responses:
+        '200':
+          description: 解封成功
+          example:
+            message: 解封成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 解封成功
+        '404':
+          description: 用户不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 用户不存在
+                error: Not Found
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/generation-jobs:
+    get:
+      operationId: AdminController_getGenerationJobs
+      summary: 获取 AI 生成任务列表
+      description: 获取所有音乐生成任务的列表，支持按状态筛选。用于监控任务执行情况。
+      parameters:
+      - name: status
+        required: false
+        in: query
+        description: 任务状态筛选
+        schema:
+          enum:
+          - queued
+          - generating
+          - uploading
+          - succeeded
+          - failed
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: 页码
+        schema:
+          default: 1
+          example: 1
+          type: number
+      - name: pageSize
+        required: false
+        in: query
+        description: 每页数量
+        schema:
+          default: 20
+          example: 20
+          type: number
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                items:
+                - id: 880e8400-e29b-41d4-a716-446655440000
+                  userId: 660e8400-e29b-41d4-a716-446655440001
+                  status: failed
+                  errorMessage: AI 服务暂时不可用
+                  createdAt: '2024-01-15T00:00:00.000Z'
+                pagination:
+                  page: 1
+                  pageSize: 20
+                  total: 1000
+                  totalPages: 50
+                  hasMore: true
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/generation-jobs/{id}/retry:
+    post:
+      operationId: AdminController_retryGenerationJob
+      summary: 重试生成任务
+      description: 将失败的音乐生成任务重新加入处理队列。
+      parameters:
+      - name: id
+        required: true
+        in: path
+        description: 任务 ID
+        schema:
+          format: uuid
+          example: 880e8400-e29b-41d4-a716-446655440000
+          type: string
+      responses:
+        '200':
+          description: 已加入重试队列
+          example:
+            message: 已加入重试队列
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 已加入重试队列
+        '404':
+          description: 任务不存在
+          content:
+            application/json:
+              example:
+                statusCode: 404
+                message: 任务不存在
+                error: Not Found
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/copyright-jobs:
+    get:
+      operationId: AdminController_getCopyrightJobs
+      summary: 获取版权确权任务列表
+      description: 获取版权确权任务的列表，支持按状态筛选。用于监控版权处理进度。
+      parameters:
+      - name: status
+        required: false
+        in: query
+        description: 任务状态筛选
+        schema:
+          enum:
+          - claim_requested
+          - processing
+          - claimed
+          - anchored
+          - failed
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: 页码
+        schema:
+          default: 1
+          example: 1
+          type: number
+      - name: pageSize
+        required: false
+        in: query
+        description: 每页数量
+        schema:
+          default: 20
+          example: 20
+          type: number
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                items:
+                - id: 990e8400-e29b-41d4-a716-446655440000
+                  musicId: 550e8400-e29b-41d4-a716-446655440000
+                  status: processing
+                  createdAt: '2024-01-15T00:00:00.000Z'
+                pagination:
+                  page: 1
+                  pageSize: 20
+                  total: 500
+                  totalPages: 25
+                  hasMore: true
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/audit-logs:
+    get:
+      operationId: AdminController_getAuditLogs
+      summary: 获取操作审计日志
+      description: 获取管理员操作的历史记录，用于审计和追踪管理员行为。
+      parameters:
+      - name: adminId
+        required: false
+        in: query
+        description: 管理员 ID 筛选
+        schema:
+          example: 660e8400-e29b-41d4-a716-446655440001
+          type: string
+      - name: action
+        required: false
+        in: query
+        description: 操作类型
+        schema:
+          example: takedown
+          type: string
+      - name: targetType
+        required: false
+        in: query
+        description: 目标对象类型
+        schema:
+          example: music
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: 页码
+        schema:
+          default: 1
+          example: 1
+          type: number
+      - name: pageSize
+        required: false
+        in: query
+        description: 每页数量
+        schema:
+          default: 20
+          example: 20
+          type: number
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                items:
+                - id: 990e8400-e29b-41d4-a716-446655440001
+                  adminId: 660e8400-e29b-41d4-a716-446655440001
+                  action: takedown
+                  targetType: music
+                  targetId: 550e8400-e29b-41d4-a716-446655440000
+                  reason: 内容违规
+                  createdAt: '2024-01-15T00:00:00.000Z'
+                pagination:
+                  page: 1
+                  pageSize: 20
+                  total: 1000
+                  totalPages: 50
+                  hasMore: true
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/cost-stats/overview:
+    get:
+      operationId: AdminController_getCostOverview
+      summary: 获取成本总览
+      description: 获取 AI 服务成本的总览数据，包括总调用次数和总费用。
+      parameters:
+      - name: startDate
+        required: false
+        in: query
+        description: 开始日期 (YYYY-MM-DD)
+        schema:
+          example: '2024-01-01'
+          type: string
+      - name: endDate
+        required: false
+        in: query
+        description: 结束日期 (YYYY-MM-DD)
+        schema:
+          example: '2024-01-31'
+          type: string
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                totalCalls: 100000
+                totalCost: 5000
+                currency: USD
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/cost-stats/daily:
+    get:
+      operationId: AdminController_getDailyCostStats
+      summary: 获取每日成本统计
+      description: 获取按日统计的 AI 服务成本数据，用于分析成本趋势。
+      parameters:
+      - name: startDate
+        required: false
+        in: query
+        description: 开始日期 (YYYY-MM-DD)
+        schema:
+          example: '2024-01-01'
+          type: string
+      - name: endDate
+        required: false
+        in: query
+        description: 结束日期 (YYYY-MM-DD)
+        schema:
+          example: '2024-01-31'
+          type: string
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                items:
+                - date: '2024-01-15'
+                  calls: 5000
+                  cost: 250
+                total: 5000
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/cost-stats/by-provider:
+    get:
+      operationId: AdminController_getProviderCostStats
+      summary: 按 Provider 获取成本统计
+      description: 获取按 AI 服务提供商分类的成本统计数据，用于分析各提供商的费用占比。
+      parameters:
+      - name: startDate
+        required: false
+        in: query
+        description: 开始日期 (YYYY-MM-DD)
+        schema:
+          example: '2024-01-01'
+          type: string
+      - name: endDate
+        required: false
+        in: query
+        description: 结束日期 (YYYY-MM-DD)
+        schema:
+          example: '2024-01-31'
+          type: string
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                items:
+                - provider: openai
+                  calls: 60000
+                  cost: 3000
+                  percentage: 60
+                - provider: anthropic
+                  calls: 40000
+                  cost: 2000
+                  percentage: 40
+                total: 5000
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/cost-stats/recent-jobs:
+    get:
+      operationId: AdminController_getRecentJobs
+      summary: 获取最近的生成任务
+      description: 获取最近执行的 AI 生成任务记录，用于实时监控和调试。
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: 返回数量
+        schema:
+          example: 10
+          type: number
+      responses:
+        '200':
+          description: 获取成功
+          content:
+            application/json:
+              example:
+                items:
+                - id: 880e8400-e29b-41d4-a716-446655440000
+                  musicId: 550e8400-e29b-41d4-a716-446655440000
+                  provider: openai
+                  cost: 0.05
+                  status: succeeded
+                  createdAt: '2024-01-15T00:00:00.000Z'
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/credit-rules/{code}:
+    put:
+      operationId: AdminController_updateCreditRule
+      summary: 更新灵感值规则
+      description: 更新指定规则配置的数值。
+      parameters:
+      - name: code
+        required: true
+        in: path
+        description: 规则代码
+        schema:
+          example: daily_login
+          type: string
+      responses:
+        '200':
+          description: 更新成功
+          example:
+            message: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 更新成功
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/admin/credit-rules/reload:
+    post:
+      operationId: AdminController_reloadCreditRules
+      summary: 重新加载灵感值规则
+      description: 从数据库重新加载所有规则配置到内存缓存。
+      parameters: []
+      responses:
+        '200':
+          description: 重新加载成功
+          example:
+            message: 重新加载成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                message: 重新加载成功
+      tags:
+      - 后台管理
+      security:
+      - bearer: []
+  /api/reports:
+    post:
+      operationId: ReportController_createReport
+      summary: 提交举报
+      description: 用户对音乐或用户发起举报。相同用户对相同目标的 pending/reviewing 举报不允许重复提交。
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReportDto'
+      responses:
+        '201':
+          description: 举报提交成功
+          example:
+            id: 770e8400-e29b-41d4-a716-446655440000
+            status: pending
+            message: 举报已提交
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponseDto'
+              example:
+                id: 770e8400-e29b-41d4-a716-446655440000
+                status: pending
+                message: 举报已提交
+      tags:
+      - 举报
+      security:
+      - bearer: []
+  /api/reports/my:
+    get:
+      operationId: ReportController_getMyReports
+      summary: 查询我的举报记录
+      description: 获取当前登录用户提交的举报历史。
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: 页码，从 1 开始
+        schema:
+          default: 1
+          type: number
+      - name: pageSize
+        required: false
+        in: query
+        description: 每页数量，默认 20，最大 100
+        schema:
+          default: 20
+          type: number
+      responses:
+        '200':
+          description: ''
+      tags:
+      - 举报
+      security:
+      - bearer: []
+info:
+  title: 情绪音乐 API
+  description: 情绪型 AI 音乐生成应用后端 API 文档
+  version: 1.0.0
+  contact: {}
+tags:
+- name: 认证
+  description: 用户认证相关接口：注册、登录、登出、令牌刷新
+- name: 灵感值
+  description: 灵感值管理、推荐码、任务中心
+- name: 用户
+  description: 用户信息管理、粉丝/关注列表
+- name: 音乐
+  description: 音乐生成、音乐库管理、分享与发布
+- name: 社交
+  description: 共鸣、收藏、关注等社交功能
+- name: 版权
+  description: 钱包绑定、版权声明、版权发布
+- name: 存储
+  description: 文件上传、预签名 URL
+- name: 后台管理
+  description: 管理员专用接口：仪表盘、举报管理、内容审核、用户管理、任务监控、成本统计
+servers: []
+components:
+  securitySchemes:
+    bearer:
+      scheme: bearer
+      bearerFormat: JWT
+      type: http
+  schemas:
+    SendVerificationCodeDto:
+      type: object
+      properties:
+        email:
+          type: string
+          example: user@example.com
+          description: 邮箱地址
+        purpose:
+          type: string
+          enum:
+          - register
+          - reset_password
+          - change_email
+          example: register
+          description: 验证码用途：register-注册，reset_password-重置密码，change_email-更换邮箱
+      required:
+      - email
+    SendVerificationCodeResponseDto:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+          description: 是否成功
+        code:
+          type: string
+          example: '123456'
+          description: 验证码（仅开发模式返回）
+        message:
+          type: string
+          example: 验证码已发送到您的邮箱
+          description: 提示信息
+      required:
+      - success
+      - message
+    VerifyCodeDto:
+      type: object
+      properties:
+        email:
+          type: string
+          example: user@example.com
+          description: 邮箱地址
+        code:
+          type: string
+          example: '123456'
+          description: 6位数字验证码
+        purpose:
+          type: string
+          enum:
+          - register
+          - reset_password
+          - change_email
+          example: register
+          description: 验证码用途：register-注册，reset_password-重置密码，change_email-更换邮箱
+      required:
+      - email
+      - code
+    VerifyCodeResponseDto:
+      type: object
+      properties:
+        valid:
+          type: boolean
+          example: true
+          description: 是否验证通过
+        message:
+          type: string
+          example: 验证成功
+          description: 提示信息
+      required:
+      - valid
+      - message
+    RegisterDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: 张三
+          description: 用户名，长度2-50个字符
+        email:
+          type: string
+          example: user@example.com
+          description: 邮箱地址
+        password:
+          type: string
+          example: Password123!
+          description: 密码，最少8个字符，最多100个字符
+          minLength: 8
+          maxLength: 100
+        verificationCode:
+          type: string
+          example: '123456'
+          description: 邮箱验证码（注册必填）
+        referralCode:
+          type: string
+          example: MU2K9X7P
+          description: 推荐码（可选，输入可获得额外10个灵感值）
+      required:
+      - name
+      - email
+      - password
+      - verificationCode
+    UserInfoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440000
+          description: 用户 ID
+        name:
+          type: string
+          example: 张三
+          description: 用户名
+        email:
+          type: string
+          example: user@example.com
+          description: 邮箱地址
+        avatar:
+          type: string
+          example: https://example.com/avatar.jpg
+          description: 头像 URL
+        role:
+          type: string
+          example: user
+          enum:
+          - user
+          - admin
+          description: 用户角色
+        musicCount:
+          type: number
+          example: 10
+          description: 创建的音乐数量
+        certifiedCount:
+          type: number
+          example: 5
+          description: 认证数量
+        favoriteCount:
+          type: number
+          example: 20
+          description: 收藏数量
+        followersCount:
+          type: number
+          example: 100
+          description: 粉丝数量
+        followingCount:
+          type: number
+          example: 50
+          description: 关注数量
+        creatorInfoStorageMode:
+          type: string
+          example: server_encrypted
+          enum:
+          - local_only
+          - server_encrypted
+          description: 创作者身份信息保存策略
+        creatorInfoBackupUpdatedAt:
+          type: string
+          example: '2026-03-30T00:00:00.000Z'
+          description: 最近一次云端身份备份更新时间
+          format: date-time
+          nullable: true
+        hasSetupCreatorInfo:
+          type: boolean
+          example: true
+          description: 是否已设置创作者身份信息
+        createdAt:
+          format: date-time
+          type: string
+          example: '2024-01-01T00:00:00.000Z'
+          description: 创建时间
+      required:
+      - id
+      - name
+      - email
+      - role
+      - musicCount
+      - certifiedCount
+      - favoriteCount
+      - followersCount
+      - followingCount
+    AuthResponseDto:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+          description: 访问令牌 (JWT)
+        refreshToken:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440000
+          description: 刷新令牌 (UUID)
+        expiresIn:
+          type: number
+          example: 604800
+          description: 访问令牌有效期（秒）
+        user:
+          description: 用户信息
+          allOf:
+          - $ref: '#/components/schemas/UserInfoDto'
+      required:
+      - accessToken
+      - refreshToken
+      - expiresIn
+      - user
+    LoginDto:
+      type: object
+      properties:
+        email:
+          type: string
+          example: user@example.com
+          description: 邮箱地址
+        password:
+          type: string
+          example: Password123!
+          description: 密码
+      required:
+      - email
+      - password
+    RefreshTokenDto:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440000
+          description: 刷新令牌
+      required:
+      - refreshToken
+    MessageResponseDto:
+      type: object
+      properties:
+        message:
+          type: string
+          example: 操作成功
+          description: 提示消息
+      required:
+      - message
+    RefreshTokenResponseDto:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+          description: 新的访问令牌
+        expiresIn:
+          type: number
+          example: 604800
+          description: 访问令牌有效期（秒）
+      required:
+      - accessToken
+      - expiresIn
+    ApplyReferralCodeDto:
+      type: object
+      properties:
+        code:
+          type: string
+          example: MU2K9X7P
+          description: 推荐码
+        ipAddress:
+          type: string
+          description: IP地址（用于防刷）
+      required:
+      - code
+    UpdateCreatorInfoStorageDto:
+      type: object
+      properties:
+        storageMode:
+          type: string
+          enum:
+          - local_only
+          - server_encrypted
+          example: server_encrypted
+          description: 实名信息保存策略。当前阶段该接口只切换策略；身份字段规范化、字段顺序和 identityHash 由前端负责，完整保险箱
+            CRUD 见 docs/CREATOR_IDENTITY_VAULT_MINIMAL_DESIGN.md
+      required:
+      - storageMode
+    CreatorIdentityVaultStatusDto:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          example: true
+          description: 当前是否启用服务端加密备份策略；为 false 时仍可能存在历史备份
+        storageMode:
+          type: string
+          example: server_encrypted
+          enum:
+          - local_only
+          - server_encrypted
+          description: 当前创作者身份保险箱保存策略
+        hasBackup:
+          type: boolean
+          example: true
+          description: 服务端是否存在可恢复的加密备份
+        schemaVersion:
+          type: string
+          example: app_cn_identity_v1
+          description: 前端定义的身份规范版本。当前阶段由前端负责维护和升级
+          nullable: true
+        identityHash:
+          type: string
+          example: 0xabc123...
+          description: 前端生成的身份哈希，后端仅做保存和业务关联
+          nullable: true
+        payloadChecksum:
+          type: string
+          example: sha256:3b0d...
+          description: 前端生成的密文完整性校验值
+          nullable: true
+        updatedAt:
+          type: string
+          example: '2026-03-30T00:00:00.000Z'
+          description: 最近一次成功上传云端备份的时间
+          format: date-time
+          nullable: true
+      required:
+      - enabled
+      - storageMode
+      - hasBackup
+    UpsertCreatorIdentityVaultDto:
+      type: object
+      properties:
+        schemaVersion:
+          type: string
+          example: app_cn_identity_v1
+          description: 前端定义的身份规范版本。当前阶段由前端负责维护和升级
+          maxLength: 100
+        identityHash:
+          type: string
+          example: 0xabc123...
+          description: 前端生成的身份哈希。后端仅负责保存和后续业务关联
+          maxLength: 255
+        payloadChecksum:
+          type: string
+          example: sha256:3b0d...
+          description: 前端生成的密文完整性校验值，可用于恢复时校验
+          maxLength: 255
+        encryptedPayload:
+          type: string
+          example: base64-or-armor-ciphertext
+          description: 前端加密后的保险箱密文。后端不解析其内部字段、顺序或 canonical payload，仅做托管和恢复
+      required:
+      - schemaVersion
+      - identityHash
+      - encryptedPayload
+    CreatorIdentityVaultRecoverDto:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          example: true
+          description: 当前是否启用服务端加密备份策略；为 false 时仍可能存在历史备份
+        storageMode:
+          type: string
+          example: server_encrypted
+          enum:
+          - local_only
+          - server_encrypted
+          description: 当前创作者身份保险箱保存策略
+        hasBackup:
+          type: boolean
+          example: true
+          description: 服务端是否存在可恢复的加密备份
+        schemaVersion:
+          type: string
+          example: app_cn_identity_v1
+          description: 前端定义的身份规范版本。当前阶段由前端负责维护和升级
+          nullable: true
+        identityHash:
+          type: string
+          example: 0xabc123...
+          description: 前端生成的身份哈希，后端仅做保存和业务关联
+          nullable: true
+        payloadChecksum:
+          type: string
+          example: sha256:3b0d...
+          description: 前端生成的密文完整性校验值
+          nullable: true
+        updatedAt:
+          type: string
+          example: '2026-03-30T00:00:00.000Z'
+          description: 最近一次成功上传云端备份的时间
+          format: date-time
+          nullable: true
+        encryptedPayload:
+          type: string
+          example: base64-or-armor-ciphertext
+          description: 前端加密后的保险箱密文。后端不解析其内部结构，仅用于恢复到新设备时返回给前端解密
+      required:
+      - enabled
+      - storageMode
+      - hasBackup
+      - encryptedPayload
+    UserPublicProfileDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440000
+          description: 用户 ID
+        name:
+          type: string
+          example: 张三
+          description: 用户名
+        avatar:
+          type: string
+          example: https://example.com/avatar.jpg
+          description: 头像 URL
+        musicCount:
+          type: number
+          example: 10
+          description: 创建的音乐数量
+        certifiedCount:
+          type: number
+          example: 5
+          description: 认证数量
+        followersCount:
+          type: number
+          example: 100
+          description: 粉丝数量
+        followingCount:
+          type: number
+          example: 50
+          description: 关注数量
+        createdAt:
+          format: date-time
+          type: string
+          example: '2024-01-01T00:00:00.000Z'
+          description: 注册时间
+      required:
+      - id
+      - name
+      - musicCount
+      - certifiedCount
+      - followersCount
+      - followingCount
+      - createdAt
+    FollowUserDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440000
+          description: 用户 ID
+        name:
+          type: string
+          example: 张三
+          description: 用户名
+        avatar:
+          type: string
+          example: https://example.com/avatar.jpg
+          description: 头像 URL
+        followedAt:
+          format: date-time
+          type: string
+          example: '2024-01-15T00:00:00.000Z'
+          description: 关注时间
+      required:
+      - id
+      - name
+      - followedAt
+    PaginationMetaDto:
+      type: object
+      properties:
+        page:
+          type: number
+          example: 1
+          description: 当前页码
+        pageSize:
+          type: number
+          example: 20
+          description: 每页数量
+        total:
+          type: number
+          example: 100
+          description: 总数量
+        totalPages:
+          type: number
+          example: 5
+          description: 总页数
+        hasMore:
+          type: boolean
+          example: true
+          description: 是否有下一页
+      required:
+      - page
+      - pageSize
+      - total
+      - totalPages
+      - hasMore
+    FollowListResponseDto:
+      type: object
+      properties:
+        items:
+          description: 用户列表
+          type: array
+          items:
+            $ref: '#/components/schemas/FollowUserDto'
+        pagination:
+          description: 分页信息
+          allOf:
+          - $ref: '#/components/schemas/PaginationMetaDto'
+      required:
+      - items
+      - pagination
+    ThemeConfigDto:
+      type: object
+      properties:
+        themeId:
+          type: string
+          example: default
+          description: 主题ID
+        themeVersion:
+          type: number
+          example: 1
+          description: 主题版本
+        visualSeed:
+          type: number
+          example: 12345
+          description: 确定性渲染种子
+        primaryColor:
+          type: string
+          example: '#FBBF24'
+          description: 主色调
+        secondaryColor:
+          type: string
+          example: '#F97316'
+          description: 次色调
+        gradientDirection:
+          type: string
+          example: 135deg
+          description: 渐变方向
+        particleType:
+          type: string
+          example: default
+          description: 粒子类型
+      required:
+      - themeId
+      - themeVersion
+      - primaryColor
+      - secondaryColor
+      - gradientDirection
+    EmotionMetadataDto:
+      type: object
+      properties:
+        emotionType:
+          type: string
+          example: happy
+          description: 情绪类型 (英文枚举)
+        emotionLabel:
+          type: string
+          example: 快乐
+          description: 情绪标签 (本地化)
+        themeConfig:
+          description: 情绪主题配置
+          allOf:
+          - $ref: '#/components/schemas/ThemeConfigDto'
+      required:
+      - emotionType
+      - emotionLabel
+      - themeConfig
+    EmotionMetadataListResponseDto:
+      type: object
+      properties:
+        locale:
+          type: string
+          example: en
+          enum:
+          - zh
+          - en
+          description: 响应语言
+        items:
+          description: 情绪选项列表
+          type: array
+          items:
+            $ref: '#/components/schemas/EmotionMetadataDto'
+      required:
+      - locale
+      - items
+    SceneMetadataDto:
+      type: object
+      properties:
+        scenePreset:
+          type: string
+          example: coffee_shop
+          description: 场景预设 (英文枚举)
+        sceneLabel:
+          type: string
+          example: 咖啡厅
+          description: 场景标签 (本地化)
+      required:
+      - scenePreset
+      - sceneLabel
+    SceneMetadataListResponseDto:
+      type: object
+      properties:
+        locale:
+          type: string
+          example: en
+          enum:
+          - zh
+          - en
+          description: 响应语言
+        items:
+          description: 场景选项列表
+          type: array
+          items:
+            $ref: '#/components/schemas/SceneMetadataDto'
+      required:
+      - locale
+      - items
+    PresetEmotionOptionDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440000
+          description: 配置项 ID
+        code:
+          type: string
+          example: happy
+          description: 情绪 code (英文稳定值)
+        label:
+          type: string
+          example: Happy
+          description: 当前语言下的展示名称
+        order:
+          type: number
+          example: 1
+          description: 显示顺序
+        enabled:
+          type: boolean
+          example: true
+          description: 是否启用
+        themeConfig:
+          description: 情绪主题配置
+          allOf:
+          - $ref: '#/components/schemas/ThemeConfigDto'
+      required:
+      - id
+      - code
+      - label
+      - order
+      - enabled
+      - themeConfig
+    PresetSceneOptionDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440000
+          description: 配置项 ID
+        code:
+          type: string
+          example: coffee_shop
+          description: 场景 code (英文稳定值)
+        label:
+          type: string
+          example: Coffee Shop
+          description: 当前语言下的展示名称
+        order:
+          type: number
+          example: 1
+          description: 显示顺序
+        enabled:
+          type: boolean
+          example: true
+          description: 是否启用
+        icon:
+          type: string
+          example: ☕
+          description: 可选图标/emoji
+      required:
+      - id
+      - code
+      - label
+      - order
+      - enabled
+    PresetOptionDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440000
+          description: 配置项 ID
+        code:
+          type: string
+          example: ambient
+          description: 配置 code (英文稳定值)
+        label:
+          type: string
+          example: Ambient
+          description: 当前语言下的展示名称
+        order:
+          type: number
+          example: 1
+          description: 显示顺序
+        enabled:
+          type: boolean
+          example: true
+          description: 是否启用
+        icon:
+          type: string
+          example: ☕
+          description: 可选图标/emoji
+        metadata:
+          type: object
+          example:
+            family: mood
+          description: 扩展元数据
+      required:
+      - id
+      - code
+      - label
+      - order
+      - enabled
+    PresetsMetadataResponseDto:
+      type: object
+      properties:
+        version:
+          type: string
+          example: 1.0.0
+          description: 当前配置版本
+        minAppVersion:
+          type: string
+          example: 1.0.0
+          description: 最小支持的 App 版本
+        lastUpdated:
+          type: string
+          example: '2026-03-28T00:00:00.000Z'
+          description: 配置最后更新时间
+        locale:
+          type: string
+          example: en
+          enum:
+          - zh
+          - en
+          description: 响应语言
+        emotions:
+          description: 情绪配置列表
+          type: array
+          items:
+            $ref: '#/components/schemas/PresetEmotionOptionDto'
+        scenes:
+          description: 场景配置列表
+          type: array
+          items:
+            $ref: '#/components/schemas/PresetSceneOptionDto'
+        styles:
+          description: 风格配置列表
+          type: array
+          items:
+            $ref: '#/components/schemas/PresetOptionDto'
+        instruments:
+          description: 乐器配置列表
+          type: array
+          items:
+            $ref: '#/components/schemas/PresetOptionDto'
+        tempos:
+          description: 节奏配置列表
+          type: array
+          items:
+            $ref: '#/components/schemas/PresetOptionDto'
+      required:
+      - version
+      - minAppVersion
+      - lastUpdated
+      - locale
+      - emotions
+      - scenes
+      - styles
+      - instruments
+      - tempos
+    MoodSceneDefaultsDto:
+      type: object
+      properties:
+        emotionType:
+          type: string
+          example: melancholy
+          description: 默认情绪 code
+        scenePreset:
+          type: string
+          example: sleep
+          description: 默认场景 code
+        style:
+          type: string
+          example: ambient
+          description: 默认风格 code
+        instruments:
+          example:
+          - piano
+          description: 默认乐器 code 列表
+          type: array
+          items:
+            type: string
+        tempo:
+          type: string
+          example: slow
+          description: 默认节奏 code
+        duration:
+          type: number
+          example: 30
+          description: 默认时长（秒）
+        weather:
+          type: string
+          example: rainy
+          description: 默认天气 code
+        timeOfDay:
+          type: string
+          example: late_night
+          description: 默认时段 code
+        activity:
+          type: string
+          example: trying_to_sleep
+          description: 默认活动描述
+        location:
+          type: string
+          example: bedroom
+          description: 默认地点描述
+        lyricLanguage:
+          type: string
+          example: zh
+          description: 默认歌词语言
+    MoodSceneMetadataDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440000
+          description: 预设 ID
+        code:
+          type: string
+          example: midnight-insomnia
+          description: 预设稳定 code
+        name:
+          type: string
+          example: 深夜失眠
+          description: 当前语言下的名称
+        description:
+          type: string
+          example: 寂静深夜，思绪很多
+          description: 当前语言下的描述
+        emoji:
+          type: string
+          example: 🌙
+          description: emoji
+        order:
+          type: number
+          example: 1
+          description: 显示顺序
+        enabled:
+          type: boolean
+          example: true
+          description: 是否启用
+        defaults:
+          description: 前端可见的默认配置
+          allOf:
+          - $ref: '#/components/schemas/MoodSceneDefaultsDto'
+      required:
+      - id
+      - code
+      - name
+      - order
+      - enabled
+      - defaults
+    MoodSceneMetadataListResponseDto:
+      type: object
+      properties:
+        version:
+          type: string
+          example: 1.0.0
+          description: 当前配置版本
+        minAppVersion:
+          type: string
+          example: 1.0.0
+          description: 最小支持的 App 版本
+        lastUpdated:
+          type: string
+          example: '2026-03-28T00:00:00.000Z'
+          description: 配置最后更新时间
+        locale:
+          type: string
+          example: en
+          enum:
+          - zh
+          - en
+          description: 响应语言
+        items:
+          description: 预设组合场景列表
+          type: array
+          items:
+            $ref: '#/components/schemas/MoodSceneMetadataDto'
+      required:
+      - version
+      - minAppVersion
+      - lastUpdated
+      - locale
+      - items
+    CreateMusicGenerationDto:
+      type: object
+      properties:
+        prompt:
+          type: string
+          example: 快乐的氛围，适合阳光明媚的午后，轻快的钢琴旋律
+          description: 情绪描述/提示词，用于描述想要生成的音乐情绪和风格
+        moodSceneId:
+          type: string
+          example: midnight-insomnia
+          description: 情绪场景预设组合 ID。建议前端先从 /api/meta/mood-scenes 获取；后端会自动注入该预设的默认情绪、场景和隐藏
+            musicParams，显式传入的字段优先级更高。
+        emotionTag:
+          type: string
+          enum:
+          - happy
+          - calm
+          - sad
+          - energetic
+          - romantic
+          - melancholy
+          - hopeful
+          - anxious
+          example: happy
+          description: 情绪标签：happy-快乐, sad-悲伤, calm-平静, energetic-充满活力, romantic-浪漫,
+            melancholy-忧郁, hopeful-充满希望, anxious-焦虑
+        scenePreset:
+          type: string
+          enum:
+          - coffee_shop
+          - work_focus
+          - sleep
+          - workout
+          - meditation
+          - party
+          - study
+          - relaxation
+          - travel
+          example: coffee_shop
+          description: 场景预设：coffee_shop-咖啡厅, work_focus-工作专注, sleep-助眠, workout-运动,
+            meditation-冥想
+        advancedConfig:
+          type: object
+          description: 高级配置选项
+          example:
+            style: pop
+            instruments:
+            - piano
+            - guitar
+            tempo: medium
+            duration: 180
+            lyrics: 夜色慢慢落下，城市灯火亮起
+            weather: rainy
+            timeOfDay: late night
+            activity: commuting home
+            location: subway
+            lyricLanguage: zh
+            numberOfSteps: 60
+            scheduler: euler
+            voiceId: voice_123
+            sampleRate: 44100
+            bitrate: 256000
+            audioFormat: mp3
+      required:
+      - prompt
+    GeneratedMusicSummaryDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440000
+          description: 音乐 ID
+        title:
+          type: string
+          example: 我的心情音乐
+          description: 音乐标题
+        audioUrl:
+          type: string
+          example: https://example.com/music.mp3
+          description: 音乐文件 URL
+        duration:
+          type: number
+          example: 180
+          description: 时长（秒）
+        lyrics:
+          type: string
+          example: 夜色慢慢落下\n城市灯火亮起
+          description: 歌词
+          nullable: true
+        moodSceneId:
+          type: string
+          example: 7a90f53a-7f70-4773-a1e8-ec86dfd9264a
+          description: 情绪场景预设组合 ID
+          nullable: true
+      required:
+      - id
+      - title
+      - audioUrl
+      - duration
+    MusicGenerationJobDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440000
+          description: 任务 ID（查询任务状态时返回）
+        jobId:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440000
+          description: 任务 ID
+        status:
+          type: string
+          example: pending
+          enum:
+          - pending
+          - processing
+          - completed
+          - failed
+          description: 任务状态
+        statusMessage:
+          type: string
+          example: 正在生成音乐...
+          description: 状态消息
+        musicUrl:
+          type: string
+          example: https://example.com/music.mp3
+          description: 生成的音乐 URL（完成后）
+        progress:
+          type: number
+          example: 50
+          description: 进度百分比
+        errorMessage:
+          type: string
+          example: 生成失败的错误信息
+          description: 错误信息（失败时）
+        music:
+          description: 生成完成后的音乐摘要
+          allOf:
+          - $ref: '#/components/schemas/GeneratedMusicSummaryDto'
+        createdAt:
+          format: date-time
+          type: string
+          example: '2026-03-27T01:00:00.000Z'
+          description: 创建时间
+        completedAt:
+          format: date-time
+          type: string
+          example: '2026-03-27T01:02:00.000Z'
+          description: 完成时间
+      required:
+      - jobId
+      - status
+    VisibleGenerationConfigDto:
+      type: object
+      properties:
+        emotionTag:
+          type: string
+          example: happy
+          description: 解析后的情绪 code
+        scenePreset:
+          type: string
+          example: coffee_shop
+          description: 解析后的场景 code
+        style:
+          type: string
+          example: ambient
+          description: 解析后的风格 code
+        instruments:
+          example:
+          - piano
+          - strings
+          description: 解析后的乐器列表
+          type: array
+          items:
+            type: string
+        tempo:
+          type: string
+          example: slow
+          description: 解析后的节奏 code
+        duration:
+          type: number
+          example: 30
+          description: 解析后的时长（秒）
+        weather:
+          type: string
+          example: rainy
+          description: 天气上下文
+        timeOfDay:
+          type: string
+          example: late_night
+          description: 时段上下文
+        activity:
+          type: string
+          example: commuting_home
+          description: 活动上下文
+        location:
+          type: string
+          example: subway
+          description: 位置上下文
+        lyricLanguage:
+          type: string
+          example: zh
+          enum:
+          - zh
+          - en
+          description: 歌词语言偏好
+        lyrics:
+          type: string
+          example: '[instrumental]'
+          description: 最终歌词或 vocalise 文本
+    MusicAuthorDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440000
+          description: 用户 ID
+        name:
+          type: string
+          example: 音乐达人
+          description: 用户名
+        avatar:
+          type: string
+          example: https://example.com/avatar.jpg
+          description: 头像 URL
+      required:
+      - id
+      - name
+    MusicInfoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440000
+          description: 音乐 ID
+        title:
+          type: string
+          example: 我的心情音乐
+          description: 音乐标题
+        description:
+          type: string
+          example: 一首表达快乐心情的音乐
+          description: 描述
+        lyrics:
+          type: string
+          example: 夜色慢慢落下\n城市灯火亮起
+          description: 歌词
+          nullable: true
+        tags:
+          example:
+          - happy
+          - piano
+          description: 标签列表
+          type: array
+          items:
+            type: string
+        emotionType:
+          type: string
+          example: happy
+          description: 情绪类型 (英文枚举)
+        emotionLabel:
+          type: string
+          example: 快乐
+          description: 情绪标签 (本地化)
+        scenePreset:
+          type: string
+          example: coffee_shop
+          description: 场景预设 (英文枚举)
+        sceneLabel:
+          type: string
+          example: 咖啡厅
+          description: 场景标签 (本地化)
+        style:
+          type: string
+          example: pop
+          description: 音乐风格
+        moodSceneId:
+          type: string
+          example: 7a90f53a-7f70-4773-a1e8-ec86dfd9264a
+          description: 情绪场景预设组合 ID
+          nullable: true
+        generationConfig:
+          description: 对前端公开的解析后生成配置，不包含后台隐藏 music params
+          allOf:
+          - $ref: '#/components/schemas/VisibleGenerationConfigDto'
+        themeConfig:
+          description: 主题配置
+          allOf:
+          - $ref: '#/components/schemas/ThemeConfigDto'
+        duration:
+          type: number
+          example: 180
+          description: 时长（秒）
+        audioUrl:
+          type: string
+          example: https://example.com/music.mp3
+          description: 音乐文件 URL
+        visibility:
+          type: string
+          example: Public
+          enum:
+          - Private
+          - Shared
+          - Public
+          description: 可见性
+        isCertified:
+          type: boolean
+          example: false
+          description: 是否已确权
+        certificateId:
+          type: string
+          example: CERT-20240326-001
+          description: 版权证书 ID
+        resonanceCount:
+          type: number
+          example: 100
+          description: 共鸣数
+        favoriteCount:
+          type: number
+          example: 50
+          description: 收藏数
+        playCount:
+          type: number
+          example: 20
+          description: 播放次数
+        isResonated:
+          type: boolean
+          example: true
+          description: 当前用户是否已共鸣；匿名访问固定为 false
+        isFavorited:
+          type: boolean
+          example: false
+          description: 当前用户是否已收藏；匿名访问固定为 false
+        author:
+          description: 创作者信息
+          allOf:
+          - $ref: '#/components/schemas/MusicAuthorDto'
+        createdAt:
+          format: date-time
+          type: string
+          example: '2024-01-01T00:00:00.000Z'
+          description: 创建时间
+        publishedAt:
+          format: date-time
+          type: string
+          example: '2024-01-01T00:00:00.000Z'
+          description: 发布时间
+      required:
+      - id
+      - title
+      - themeConfig
+      - duration
+      - audioUrl
+      - visibility
+      - isCertified
+      - resonanceCount
+      - favoriteCount
+      - playCount
+      - isResonated
+      - isFavorited
+      - author
+      - createdAt
+    MusicListResponseDto:
+      type: object
+      properties:
+        items:
+          description: 音乐列表
+          type: array
+          items:
+            $ref: '#/components/schemas/MusicInfoDto'
+        pagination:
+          description: 分页信息
+          allOf:
+          - $ref: '#/components/schemas/PaginationMetaDto'
+      required:
+      - items
+      - pagination
+    CreateShareLinkDto:
+      type: object
+      properties:
+        sourceStatsEnabled:
+          type: boolean
+          default: true
+          description: 是否启用来源统计
+    ShareLinkResponseDto:
+      type: object
+      properties:
+        shareToken:
+          type: string
+          example: abc123xyz
+          description: 分享令牌
+        shareUrl:
+          type: string
+          example: https://app.example.com/share/abc123xyz
+          description: 分享链接
+      required:
+      - shareToken
+      - shareUrl
+    PrepareBindWalletDto:
+      type: object
+      properties:
+        walletAddress:
+          type: string
+          example: 0x1234...abcd
+          description: 钱包地址
+      required:
+      - walletAddress
+    BindWalletDto:
+      type: object
+      properties:
+        walletAddress:
+          type: string
+          example: 0x1234...abcd
+          description: 钱包地址
+        signature:
+          type: string
+          description: 签名
+      required:
+      - walletAddress
+      - signature
+    PrepareClaimDto:
+      type: object
+      properties:
+        puid:
+          type: string
+          description: 可选。若不传，后端默认使用 creator-identity-vault 中保存的 identityHash 作为 PUID；若当前账号未保存
+            identityHash，可显式传入由前端按当前身份 schema 规范化后生成的 PUID / identityHash（0x + 64
+            hex）。
+        schemaVersion:
+          type: string
+          description: 可选但建议携带。若本次显式传入 puid，建议同时传入对应的前端 schemaVersion，便于后端审计与后续兼容；若省略，则后端优先从
+            creator-identity-vault 中读取 schemaVersion。
+          example: app_cn_identity_v1
+    SubmitClaimDto:
+      type: object
+      properties:
+        challengeId:
+          type: string
+          description: prepare 阶段返回的 challengeId。后端会根据该 challenge 恢复 ruid/auid/puid、nonce
+            和有效时间，不需要前端重复提交。
+        walletAddress:
+          type: string
+          description: 钱包地址
+        signature:
+          type: string
+          description: 签名
+      required:
+      - challengeId
+      - walletAddress
+      - signature
+    CopyrightClaimJobStatusDto:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440001
+          description: 任务 ID
+        ruid:
+          type: string
+          example: 0xabc123...
+          description: 版权声明唯一标识 RUID
+        auid:
+          type: string
+          example: 0xdef456...
+          description: 资产唯一标识 AUID
+        puid:
+          type: string
+          example: 0x7890ab...
+          description: 主体唯一标识 PUID
+        puidSchemaVersion:
+          type: object
+          example: app_cn_identity_v1
+          description: 本次版权声明使用的 PUID schemaVersion；由保险箱或 prepare fallback 提供
+        walletAddress:
+          type: string
+          example: 0x1234...abcd
+          description: 钱包地址
+        status:
+          type: string
+          example: claimed
+          enum:
+          - claim_requested
+          - processing
+          - claimed
+          - anchored
+          - failed
+          description: 本地版权任务状态
+        claimTxHash:
+          type: string
+          example: 0xclaimtx...
+          description: 版权声明交易哈希
+        relayProvider:
+          type: string
+          example: otsless
+          description: 声明 relay provider
+        relayMethod:
+          type: string
+          example: claim
+          description: 声明 relay 方法
+        relayJobId:
+          type: string
+          example: relay-job-123
+          description: 声明 relay 任务 ID
+        relayStatus:
+          type: string
+          example: confirmed
+          description: 声明 relay 状态
+        relayErrorCode:
+          type: string
+          example: broadcast_error
+          description: 声明 relay 错误码
+        relayErrorMessage:
+          type: string
+          example: estimate gas reverted
+          description: 声明 relay 错误信息
+        relayLastSyncedAt:
+          type: string
+          example: '2026-03-30T00:00:00.000Z'
+          description: 声明 relay 最近同步时间
+          format: date-time
+        publishTxHash:
+          type: string
+          example: 0xpublishtx...
+          description: 版权发布交易哈希
+        publishRelayProvider:
+          type: string
+          example: otsless
+          description: 发布 relay provider
+        publishRelayJobId:
+          type: string
+          example: relay-job-456
+          description: 发布 relay 任务 ID
+        publishRelayStatus:
+          type: string
+          example: processing
+          description: 发布 relay 状态
+        publishRelayErrorCode:
+          type: string
+          example: broadcast_error
+          description: 发布 relay 错误码
+        publishRelayErrorMessage:
+          type: string
+          example: rpc timeout
+          description: 发布 relay 错误信息
+        publishRelayLastSyncedAt:
+          type: string
+          example: '2026-03-30T00:05:00.000Z'
+          description: 发布 relay 最近同步时间
+          format: date-time
+        publishedAt:
+          type: string
+          example: '2026-03-30T00:10:00.000Z'
+          description: 版权发布时间
+          format: date-time
+        batchId:
+          type: string
+          example: batch-001
+          description: OTS batch ID
+        btcTxHash:
+          type: string
+          example: btc-tx-hash
+          description: 比特币锚定交易哈希
+        btcBlockHeight:
+          type: number
+          example: 888888
+          description: 比特币区块高度
+        btcTimestamp:
+          type: number
+          example: 1711766400
+          description: 比特币时间戳
+        certificateId:
+          type: string
+          example: EM-MNBYW9IG-F035D5D4
+          description: 版权证书 ID
+        errorMessage:
+          type: string
+          example: 签名验证失败
+          description: 任务失败原因
+        createdAt:
+          type: string
+          example: '2026-03-30T00:00:00.000Z'
+          description: 创建时间
+          format: date-time
+        completedAt:
+          type: string
+          example: '2026-03-30T00:10:00.000Z'
+          description: 完成时间
+          format: date-time
+      required:
+      - id
+      - ruid
+      - auid
+      - puid
+      - walletAddress
+      - status
+      - createdAt
+    SubmitPublishDto:
+      type: object
+      properties:
+        challengeId:
+          type: string
+          description: prepare 阶段返回的 challengeId。后端会根据该 challenge 恢复 ruid/auid/puid、nonce
+            和有效时间，不需要前端重复提交。
+        walletAddress:
+          type: string
+          description: 钱包地址
+        signature:
+          type: string
+          description: 签名
+      required:
+      - challengeId
+      - walletAddress
+      - signature
+    HandleReportDto:
+      type: object
+      properties:
+        action:
+          type: string
+          enum:
+          - dismiss
+          - takedown
+          - ban_user
+          description: 处理动作
+        note:
+          type: string
+          description: 处理备注
+      required:
+      - action
+      - note
+    CreatePresetOptionDto:
+      type: object
+      properties:
+        category:
+          type: string
+          enum:
+          - emotion
+          - scene
+          - style
+          - instrument
+          - tempo
+          - weather
+          - time_of_day
+          example: emotion
+          description: 基础预设分类
+        code:
+          type: string
+          example: melancholy
+          description: 稳定 code
+        enabled:
+          type: boolean
+          example: true
+          description: 是否启用
+        displayOrder:
+          type: number
+          example: 1
+          description: 显示顺序
+        icon:
+          type: string
+          example: 🌙
+          description: 图标 / emoji
+        names:
+          type: object
+          example:
+            zh: 忧郁
+            en: Melancholy
+          description: 多语言名称映射，至少需要 zh 和 en
+        descriptions:
+          type: object
+          example:
+            zh: 适合雨夜与独处时刻
+            en: Ideal for rainy nights and reflective moments.
+          description: 多语言描述映射
+        themeId:
+          type: string
+          example: emotion-melancholy
+          description: 主题 ID
+        themeVersion:
+          type: number
+          example: 1
+          description: 主题版本
+        primaryColor:
+          type: string
+          example: '#4F46E5'
+          description: 主色调（Hex）
+        secondaryColor:
+          type: string
+          example: '#9333EA'
+          description: 次色调（Hex）
+        gradientDirection:
+          type: string
+          example: 135deg
+          description: 渐变方向
+        particleType:
+          type: string
+          example: default
+          description: 粒子类型
+        metadata:
+          type: object
+          example:
+            family: mood
+            experimental: false
+          description: 扩展元数据
+      required:
+      - category
+      - code
+      - names
+    UpdatePresetOptionDto:
+      type: object
+      properties:
+        code:
+          type: string
+          example: melancholy
+          description: 稳定 code
+        enabled:
+          type: boolean
+          example: true
+          description: 是否启用
+        displayOrder:
+          type: number
+          example: 1
+          description: 显示顺序
+        icon:
+          type: string
+          example: 🌙
+          description: 图标 / emoji
+        names:
+          type: object
+          example:
+            zh: 忧郁
+            en: Melancholy
+          description: 多语言名称映射，传入时至少需要 zh 和 en
+        descriptions:
+          type: object
+          example:
+            zh: 适合雨夜与独处时刻
+            en: Ideal for rainy nights and reflective moments.
+          description: 多语言描述映射
+        themeId:
+          type: string
+          example: emotion-melancholy
+          description: 主题 ID
+        themeVersion:
+          type: number
+          example: 1
+          description: 主题版本
+        primaryColor:
+          type: string
+          example: '#4F46E5'
+          description: 主色调（Hex）
+        secondaryColor:
+          type: string
+          example: '#9333EA'
+          description: 次色调（Hex）
+        gradientDirection:
+          type: string
+          example: 135deg
+          description: 渐变方向
+        particleType:
+          type: string
+          example: default
+          description: 粒子类型
+        metadata:
+          type: object
+          example:
+            family: mood
+            experimental: false
+          description: 扩展元数据
+    CreateMoodSceneDto:
+      type: object
+      properties:
+        code:
+          type: string
+          example: midnight-insomnia
+          description: 稳定 code
+        enabled:
+          type: boolean
+          example: true
+          description: 是否启用
+        displayOrder:
+          type: number
+          example: 1
+          description: 显示顺序
+        emoji:
+          type: string
+          example: 🌙
+          description: emoji / 图标
+        names:
+          type: object
+          example:
+            zh: 深夜失眠
+            en: Midnight Insomnia
+          description: 多语言名称映射，至少需要 zh 和 en
+        descriptions:
+          type: object
+          example:
+            zh: 适合安静夜晚的情绪音乐
+            en: A quiet preset for late-night thoughts.
+          description: 多语言描述映射
+        defaults:
+          type: object
+          example:
+            emotionType: melancholy
+            scenePreset: sleep
+            style: ambient
+            instruments:
+            - piano
+            - strings
+            tempo: slow
+            duration: 30
+            weather: rainy
+            timeOfDay: late_night
+          description: 前端可见 defaults
+        musicParams:
+          type: object
+          example:
+            bpm: 72
+            key: D
+            mode: minor
+            moodWeight: 0.92
+            complexity: 2
+            energy: 0.24
+          description: 后台隐藏 music params
+        metadata:
+          type: object
+          example:
+            featureFlag: late-night
+          description: 扩展元数据
+      required:
+      - code
+      - names
+      - defaults
+    UpdateMoodSceneDto:
+      type: object
+      properties:
+        code:
+          type: string
+          example: midnight-insomnia
+          description: 稳定 code
+        enabled:
+          type: boolean
+          example: true
+          description: 是否启用
+        displayOrder:
+          type: number
+          example: 1
+          description: 显示顺序
+        emoji:
+          type: string
+          example: 🌙
+          description: emoji / 图标
+        names:
+          type: object
+          example:
+            zh: 深夜失眠
+            en: Midnight Insomnia
+          description: 多语言名称映射，传入时至少需要 zh 和 en
+        descriptions:
+          type: object
+          example:
+            zh: 适合安静夜晚的情绪音乐
+            en: A quiet preset for late-night thoughts.
+          description: 多语言描述映射
+        defaults:
+          type: object
+          example:
+            emotionType: melancholy
+            scenePreset: sleep
+            style: ambient
+            instruments:
+            - piano
+            - strings
+            tempo: slow
+          description: 前端可见 defaults
+        musicParams:
+          type: object
+          example:
+            bpm: 72
+            key: D
+            mode: minor
+            moodWeight: 0.92
+            complexity: 2
+            energy: 0.24
+          description: 后台隐藏 music params
+        metadata:
+          type: object
+          example:
+            featureFlag: late-night
+          description: 扩展元数据
+    TakedownMusicDto:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: 下架原因
+      required:
+      - reason
+    RestoreMusicDto:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: 恢复原因
+      required:
+      - reason
+    BanUserDto:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: 封禁原因
+      required:
+      - reason
+    UnbanUserDto:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: 解封原因
+      required:
+      - reason
+    CreateReportDto:
+      type: object
+      properties:
+        targetType:
+          type: string
+          enum:
+          - music
+          - user
+          - comment
+          example: music
+          description: 举报目标类型：music-音乐，user-用户，comment-评论（当前暂未开放）
+        targetId:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440000
+          description: 举报目标 ID
+        reason:
+          type: string
+          example: 内容违规
+          description: 举报原因
+        description:
+          type: string
+          example: 包含不适宜公开传播的内容
+          description: 补充说明
+      required:
+      - targetType
+      - targetId
+      - reason
