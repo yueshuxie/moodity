@@ -66,11 +66,22 @@ const FALLBACK_GRADIENT_STOPS: Record<string, string> = {
   'from-yellow-400 via-orange-400 to-pink-400': '#facc15, #fb923c, #f472b6',
   'from-orange-900 via-red-900 to-amber-900': '#7c2d12, #7f1d1d, #78350f',
   'from-gray-700 via-gray-600 to-gray-500': '#374151, #4b5563, #6b7280',
+  'from-gray-600 via-slate-500 to-zinc-500': '#4b5563, #64748b, #71717a',
   'from-zinc-900 via-zinc-800 to-zinc-700': '#111827, #1f2937, #334155',
   'from-zinc-800 via-zinc-700 to-zinc-600': '#27272a, #3f3f46, #52525b',
 };
 
-const FALLBACK_GRADIENT_DEFAULT_CLASS = 'from-zinc-900 via-zinc-800 to-zinc-700';
+export const NEUTRAL_MUSIC_GRADIENT_CLASS = 'from-gray-600 via-slate-500 to-zinc-500';
+const FALLBACK_GRADIENT_DEFAULT_CLASS = NEUTRAL_MUSIC_GRADIENT_CLASS;
+
+function normalizeMusicVisibility(
+  visibility?: string | null,
+): 'private' | 'shared' | 'public' {
+  const normalized = (visibility || '').trim().toLowerCase();
+  if (normalized === 'shared') return 'shared';
+  if (normalized === 'public') return 'public';
+  return 'private';
+}
 
 const DIRECTION_TO_CSS: Record<string, string> = {
   'to-br': 'to bottom right',
@@ -264,6 +275,7 @@ export interface FrontendMusic {
   id: string;
   title: string;
   description?: string;
+  generationPrompt?: string;
   tags: string[];
   author: string;          // author name (flat, for backward compat)
   authorId: string;        // author.id (flat)
@@ -311,6 +323,15 @@ const MUSIC_PARTICLE_BY_EMOTION: Record<string, MusicParticleType> = {
   melancholy: "stars",
   hopeful: "bubbles",
   anxious: "rain",
+  angry: "stars",
+  confident: "bubbles",
+  passionate: "bubbles",
+  heartbroken: "rain",
+  relieved: "bubbles",
+  nostalgic: "petals",
+  sweet: "petals",
+  dark: "stars",
+  broken: "stars",
 };
 
 type MusicEmotionCode =
@@ -321,7 +342,16 @@ type MusicEmotionCode =
   | "romantic"
   | "melancholy"
   | "hopeful"
-  | "anxious";
+  | "anxious"
+  | "angry"
+  | "confident"
+  | "passionate"
+  | "heartbroken"
+  | "relieved"
+  | "nostalgic"
+  | "sweet"
+  | "dark"
+  | "broken";
 
 const EMOTION_CODE_ALIASES: Record<string, MusicEmotionCode> = {
   hopeful: "hopeful",
@@ -341,6 +371,19 @@ const EMOTION_CODE_ALIASES: Record<string, MusicEmotionCode> = {
   lonelys: "sad",
   anxious: "anxious",
   worried: "anxious",
+  angry: "angry",
+  rage: "angry",
+  confident: "confident",
+  bold: "confident",
+  passionate: "passionate",
+  heroic: "passionate",
+  heartbroken: "heartbroken",
+  heartbreak: "heartbroken",
+  relieved: "relieved",
+  nostalgic: "nostalgic",
+  sweet: "sweet",
+  dark: "dark",
+  broken: "broken",
   romantic: "romantic",
   love: "romantic",
   soothing: "calm",
@@ -355,6 +398,15 @@ const EMOTION_KEYWORDS = [
   "romantic",
   "melancholy",
   "anxious",
+  "angry",
+  "confident",
+  "passionate",
+  "heartbroken",
+  "relieved",
+  "nostalgic",
+  "sweet",
+  "dark",
+  "broken",
 ];
 
 function splitMusicTags(tags: string[] | string | null | undefined): string[] {
@@ -595,7 +647,7 @@ export function resolveMusicGradientClass(music: MusicThemeInput): string {
     return buildGradientClass(music.themeConfig);
   }
 
-  return 'from-zinc-900 via-zinc-800 to-zinc-700';
+  return NEUTRAL_MUSIC_GRADIENT_CLASS;
 }
 
 export function adaptMusic(music: Music): FrontendMusic {
@@ -604,6 +656,7 @@ export function adaptMusic(music: Music): FrontendMusic {
     id: music.id,
     title: music.title,
     description: music.description,
+    generationPrompt: music.generationPrompt,
     tags: normalizedTags,
     // Flatten nested author for backward compatibility
     author: music.author?.name || '',
@@ -617,7 +670,7 @@ export function adaptMusic(music: Music): FrontendMusic {
     isResonated: music.isResonated,
     isFavorited: music.isFavorited,
     emotionColor: resolveMusicGradientClass(music),
-    visibility: music.visibility as 'private' | 'shared' | 'public',
+    visibility: normalizeMusicVisibility(music.visibility),
     shareLink: music.shareUrl || music.shareLink,
     shareToken: music.shareToken,
     audioUrl: music.audioUrl,
@@ -660,7 +713,7 @@ async function getFallbackData() {
         },
       })),
       scenes: mod.presetScenarios.map((s: any) => ({
-        code: s.label,
+        code: s.code || s.label,
         label: s.label,
         icon: s.icon,
         emoji: s.icon,

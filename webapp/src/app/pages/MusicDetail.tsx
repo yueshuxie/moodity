@@ -3,11 +3,13 @@ import { useNavigate, useParams, useSearchParams } from "react-router";
 import {
   FrontendMusic,
   adaptMusic,
+  NEUTRAL_MUSIC_GRADIENT_CLASS,
   resolveMusicParticleType,
   resolveMusicGradientStyle,
 } from "../config/adapters";
-import { musicApi, socialApi, copyrightApi, MusicCopyrightStatus } from "../services/api";
+import { musicApi, socialApi, copyrightApi, MusicCopyrightStatus, RecentResonator } from "../services/api";
 import { useAuth } from "../contexts/AuthContext";
+import { usePlayer } from "../contexts/PlayerContext";
 import { Waveform } from "../components/Waveform";
 import { ParticleEffect } from "../components/ParticleEffect";
 import { ShareModal } from "../components/ShareModal";
@@ -21,16 +23,23 @@ import {
   Star,
   Share2,
   ShieldCheck,
-  ChevronUp,
-  ChevronDown,
-  Loader2
+  Loader2,
+  Compass,
+  Headphones,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   getCopyrightStatusMeta,
   resolveCopyrightDisplayStatus,
 } from "../services/copyrightStatus";
-import { getCurrentPageUrl } from "../services/share";
+import { buildPublicUrl } from "../services/share";
+import { formatPlayCount } from "../utils/metrics";
+
+function truncateDisplayText(value: string | undefined | null, maxLength: number) {
+  const text = (value || "").trim();
+  if (text.length <= maxLength) return text;
+  return `${text.slice(0, maxLength)}...`;
+}
 
 const DEFAULT_MUSIC: FrontendMusic = {
   id: "",
@@ -47,23 +56,24 @@ const DEFAULT_MUSIC: FrontendMusic = {
   hasCopyright: false,
   isResonated: false,
   isFavorited: false,
-  emotionColor: "from-indigo-900 via-purple-900 to-blue-900",
+  emotionColor: NEUTRAL_MUSIC_GRADIENT_CLASS,
   visibility: "private",
 };
 
-// 判断背景是否为明亮色调（需要深色文字）
-const isLightBackground = (emotionColor: string): boolean => {
-  // 检查是否包含浅色调的颜色（100-500）
-  const lightColorPattern = /(orange|yellow|amber|pink|lime|sky|cyan|emerald|teal)-(100|200|300|400|500)/;
-  return lightColorPattern.test(emotionColor);
-};
+// 默认保持中性偏灰的无情绪主题，仍可兼容当前白色文字和图标体系
 
 export function MusicDetail() {
   const { id, token } = useParams<{ id?: string; token?: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, refreshUser } = useAuth();
-  const [isPlaying, setIsPlaying] = useState(true);
+  const {
+    currentFrontendMusic,
+    isPlaying,
+    setPlaylist,
+    togglePlayback,
+    updateFrontendMusicInPlaylist,
+  } = usePlayer();
   const [showResonanceList, setShowResonanceList] = useState(false);
   const shouldLoadMusic = Boolean(token) || (Boolean(id) && id !== "new");
   const [isLoading, setIsLoading] = useState(shouldLoadMusic);
@@ -79,6 +89,10 @@ export function MusicDetail() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadRequestId = useRef(0);
+  const [recentResonators, setRecentResonators] = useState<RecentResonator[]>([]);
+  const isPublicMusic = music?.visibility === "public";
+  const canLoadRecentResonators =
+    isPublicMusic && (music?.resonanceCount ?? 0) > 0;
 
   const loadMusic = useCallback(() => {
     const requestId = ++loadRequestId.current;
@@ -114,7 +128,7 @@ export function MusicDetail() {
 
         const adapted = adaptMusic(data);
         if (shareToken) {
-          adapted.shareLink = getCurrentPageUrl();
+          adapted.shareLink = buildPublicUrl(`/share/${shareToken}`);
           adapted.shareToken = shareToken;
         }
 
@@ -144,6 +158,19 @@ export function MusicDetail() {
   useEffect(() => {
     void loadMusic();
   }, [loadMusic]);
+
+  // 加载最近共鸣用户
+  useEffect(() => {
+    if (!music?.id || !canLoadRecentResonators) {
+      setRecentResonators([]);
+      return;
+    }
+    let cancelled = false;
+    socialApi.getRecentResonators(music.id, 6)
+      .then((res) => { if (!cancelled) setRecentResonators(res.items); })
+      .catch(() => { if (!cancelled) setRecentResonators([]); });
+    return () => { cancelled = true; };
+  }, [canLoadRecentResonators, music?.id]);
 
   useEffect(() => {
     if (!music) return;
@@ -179,6 +206,30 @@ export function MusicDetail() {
       cancelled = true;
     };
   }, [id, music, token]);
+
+  useEffect(() => {
+    if (!music) return;
+    if (currentFrontendMusic?.id !== music.id) return;
+
+    updateFrontendMusicInPlaylist(music.id, {
+      ...music,
+      // Keep the active track's current signed audio URL so returning from
+      // author/profile pages does not force the player to reload from 0s.
+      audioUrl: currentFrontendMusic.audioUrl || music.audioUrl,
+    });
+  }, [currentFrontendMusic?.id, currentFrontendMusic?.audioUrl, music, updateFrontendMusicInPlaylist]);
+
+  useEffect(() => {
+    if (!shareToken || !music?.audioUrl) {
+      return;
+    }
+
+    if (currentFrontendMusic?.id === music.id) {
+      return;
+    }
+
+    setPlaylist([music], 0, "default", "分享音乐", true);
+  }, [currentFrontendMusic?.id, music, setPlaylist, shareToken]);
 
   const handleTouchStart = (e: React.TouchEvent) => {
     touchStartY.current = e.touches[0].clientY;
@@ -225,7 +276,7 @@ export function MusicDetail() {
     }
 
     // Show resonance list when user resonates (not when un-resonating)
-    if (!wasResonated) {
+    if (!wasResonated && isPublicMusic) {
       setShowResonanceList(true);
       // Auto hide after 5 seconds
       setTimeout(() => setShowResonanceList(false), 5000);
@@ -263,6 +314,27 @@ export function MusicDetail() {
         prefetchedStatus: copyrightInfo ?? null,
       },
     });
+  };
+
+  const handleDiscoverMore = () => {
+    navigate("/discover");
+  };
+
+  const handlePlaybackToggle = () => {
+    if (!music?.audioUrl) return;
+
+    if (currentFrontendMusic?.id !== music.id) {
+      setPlaylist(
+        [music],
+        0,
+        "default",
+        shareToken ? "分享音乐" : "音乐详情",
+        true,
+      );
+      return;
+    }
+
+    togglePlayback();
   };
 
   if (!music) {
@@ -319,23 +391,21 @@ export function MusicDetail() {
     );
   }
 
-  // 根据背景亮度决定文字和图标颜色
-  const isLight = isLightBackground(music.emotionColor);
+  // 所有渐变背景均为深色调，统一使用白色文字和图标
   const musicGradientStyle = resolveMusicGradientStyle({
     moodSceneId: music.moodSceneId,
     emotionType: music.emotionType,
     themeConfig: music.themeConfig,
     tags: music.tags,
   });
-  const textColor = isLight ? "text-gray-900" : "text-white";
-  const textColorSecondary = isLight ? "text-gray-700" : "text-white/90";
-  const textColorTertiary = isLight ? "text-gray-600" : "text-white/70";
-  const iconColor = isLight ? "text-gray-900" : "text-white";
-  const buttonBgLight = isLight ? "bg-gray-900/20" : "bg-white/20";
-  const buttonBgHoverLight = isLight ? "hover:bg-gray-900/30" : "hover:bg-white/30";
-  const waveformColor = isLight ? "bg-gray-900/80" : "bg-white/80";
-  const borderColor = isLight ? "border-gray-900/50" : "border-white/50";
-  const hintColor = isLight ? "text-gray-700/60" : "text-white/60";
+  const textColor = "text-white";
+  const textColorSecondary = "text-white/90";
+  const textColorTertiary = "text-white/70";
+  const iconColor = "text-white";
+  const buttonBg = "bg-white/20";
+  const buttonBgHover = "hover:bg-white/30";
+  const waveformColor = "bg-white/80";
+  const borderColor = "border-white/50";
   const copyrightStatus = resolveCopyrightDisplayStatus(
     copyrightInfo ?? {
       isCertified: music.isCertified,
@@ -343,6 +413,13 @@ export function MusicDetail() {
     },
   );
   const copyrightMeta = getCopyrightStatusMeta(copyrightStatus);
+  const isCurrentTrackActive = currentFrontendMusic?.id === music.id;
+  const detailIsPlaying = isCurrentTrackActive && isPlaying;
+  const displayedPlayCount =
+    isCurrentTrackActive && typeof currentFrontendMusic?.playCount === "number"
+      ? currentFrontendMusic.playCount
+      : music.playCount;
+  const shouldShowPlayCount = (displayedPlayCount ?? 0) > 0;
 
   return (
     <div
@@ -376,7 +453,7 @@ export function MusicDetail() {
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => navigate(-1)}
-                  className={`w-10 h-10 ${buttonBgLight} backdrop-blur-md rounded-full flex items-center justify-center ${buttonBgHoverLight} transition-colors`}
+                  className={`w-10 h-10 ${buttonBg} backdrop-blur-md rounded-full flex items-center justify-center ${buttonBgHover} transition-colors`}
                 >
                   <ArrowLeft className={`w-6 h-6 ${iconColor}`} />
                 </button>
@@ -411,7 +488,7 @@ export function MusicDetail() {
                     return (
                       <button
                         onClick={handleCopyright}
-                        className={`flex items-center gap-1 px-3 py-1.5 ${buttonBgLight} backdrop-blur-md rounded-full ${buttonBgHoverLight} transition-all`}
+                        className={`flex items-center gap-1 px-3 py-1.5 ${buttonBg} backdrop-blur-md rounded-full ${buttonBgHover} transition-all`}
                       >
                         <ShieldCheck className={`w-4 h-4 ${iconColor}`} />
                         <span className={`text-xs font-medium ${textColor}`}>{copyrightMeta.shortLabel}</span>
@@ -422,12 +499,21 @@ export function MusicDetail() {
                 })()}
               </div>
 
-              {/* 右上角：切换按钮 removed (playlist navigation no longer available) */}
+              {/* 右上角：分享页发现更多 */}
+              {shareToken ? (
+                <button
+                  onClick={handleDiscoverMore}
+                  className={`flex items-center gap-1.5 px-3 py-2 ${buttonBg} backdrop-blur-md rounded-full ${buttonBgHover} transition-colors`}
+                >
+                  <Compass className={`w-4 h-4 ${iconColor}`} />
+                  <span className={`text-xs font-medium ${textColor}`}>发现更多</span>
+                </button>
+              ) : null}
             </div>
 
             {/* Resonance List Popup - Top Right */}
             <AnimatePresence>
-              {showResonanceList && music.resonanceCount > 0 && (
+              {showResonanceList && isPublicMusic && music.resonanceCount > 0 && (
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
@@ -436,36 +522,37 @@ export function MusicDetail() {
                   className="absolute top-20 right-6 z-20"
                 >
                   <p className={`${textColorSecondary} text-sm font-medium mb-3 text-right`}>
-                    {music.resonanceCount + (isResonated && !music.isResonated ? 1 : 0)} 人有同样的心情
+                    {music.resonanceCount} 人有同样的心情
                   </p>
                   <div className="flex justify-end -space-x-3">
-                    {[...Array(Math.min(music.resonanceCount + (isResonated && !music.isResonated ? 1 : 0), 6))].map((_, i) => (
-                      <motion.img
-                        key={`avatar-${i}`}
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
+                    {recentResonators.slice(0, 6).map((resonator, i) => (
+                      <motion.div
+                        key={resonator.id}
+                        initial={{ opacity: 0, scale: 0.92 }}
+                        animate={{ opacity: 1, scale: 1 }}
                         exit={{ opacity: 0 }}
-                        transition={{
-                          duration: 0.6,
-                          delay: 0.2 + i * 0.1,
-                          ease: "easeInOut"
-                        }}
-                        src={`https://images.unsplash.com/photo-${1500000000000 + (i + 1) * 1000000}?w=40&h=40&fit=crop`}
-                        alt=""
-                        className={`w-9 h-9 rounded-full border-2 ${borderColor} object-cover`}
+                        transition={{ duration: 0.5, delay: 0.18 + i * 0.08 }}
+                        className="rounded-full"
                         style={{ zIndex: 10 - i }}
-                      />
+                      >
+                        <UserAvatar
+                          src={resonator.avatar}
+                          name={resonator.name}
+                          className={`w-9 h-9 border-2 ${borderColor}`}
+                          fallbackClassName="bg-white/90 text-indigo-700"
+                        />
+                      </motion.div>
                     ))}
-                    {(music.resonanceCount + (isResonated && !music.isResonated ? 1 : 0)) > 6 && (
+                    {music.resonanceCount > recentResonators.length && (
                       <motion.div
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         transition={{ duration: 0.6, delay: 0.8, ease: "easeInOut" }}
-                        className={`w-9 h-9 rounded-full ${buttonBgLight} backdrop-blur-sm border-2 ${borderColor} flex items-center justify-center`}
+                        className={`w-9 h-9 rounded-full ${buttonBg} backdrop-blur-sm border-2 ${borderColor} flex items-center justify-center`}
                       >
                         <span className={`text-xs ${textColorSecondary} font-medium`}>
-                          +{music.resonanceCount + (isResonated && !music.isResonated ? 1 : 0) - 6}
+                          +{music.resonanceCount - recentResonators.length}
                         </span>
                       </motion.div>
                     )}
@@ -474,30 +561,33 @@ export function MusicDetail() {
               )}
             </AnimatePresence>
 
-            {/* Center - Waveform */}
-            <div className="flex-1 flex items-center justify-center px-6">
-              <div className="w-full max-w-md">
-                <Waveform isPlaying={isPlaying} color={waveformColor} size="lg" barCount={50} />
+            {/* Center - Waveform - 整个区域可点击播放/暂停 */}
+            <div className="flex-1 flex items-center justify-center px-6" onClick={handlePlaybackToggle}>
+              <div className="relative w-full max-w-md pointer-events-none">
+                {detailIsPlaying && (
+                  <Waveform isPlaying={detailIsPlaying} color={waveformColor} size="lg" barCount={50} />
+                )}
+
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <motion.div
+                    className={`w-20 h-20 ${buttonBg} backdrop-blur-md rounded-full flex items-center justify-center shadow-2xl`}
+                    whileTap={{ scale: 0.9 }}
+                  >
+                    {detailIsPlaying ? (
+                      <Pause className={`w-10 h-10 ${iconColor}`} fill="white" />
+                    ) : (
+                      <Play className={`w-10 h-10 ${iconColor} ml-1`} fill="white" />
+                    )}
+                  </motion.div>
+                </div>
               </div>
             </div>
 
-            {/* Play/Pause Button */}
-            <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2">
-              <motion.button
-                onClick={() => setIsPlaying(!isPlaying)}
-                className={`w-20 h-20 ${buttonBgLight} backdrop-blur-md rounded-full flex items-center justify-center shadow-2xl`}
-                whileTap={{ scale: 0.9 }}
-              >
-                {isPlaying ? (
-                  <Pause className={`w-10 h-10 ${iconColor}`} fill={isLight ? "#111827" : "white"} />
-                ) : (
-                  <Play className={`w-10 h-10 ${iconColor} ml-1`} fill={isLight ? "#111827" : "white"} />
-                )}
-              </motion.button>
-            </div>
-
             {/* Bottom Info */}
-            <div className="p-6 pb-24 space-y-4">
+            <div
+              className="p-6 space-y-4"
+              style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 1.5rem)" }}
+            >
               {/* Author Info - clickable for more details */}
               <button
                 onClick={() => {
@@ -505,13 +595,13 @@ export function MusicDetail() {
                     navigate(`/user/${music.authorId}`);
                   }
                 }}
-                className="flex items-center gap-3 w-full text-left"
+                className="inline-flex items-center gap-3 text-left max-w-full"
               >
                 <UserAvatar
                   src={music.authorAvatar}
                   name={music.author}
                   className={`w-12 h-12 border-2 ${borderColor}`}
-                  fallbackClassName={isLight ? "bg-white text-gray-800" : "bg-white/90 text-indigo-700"}
+                  fallbackClassName="bg-white/90 text-indigo-700"
                 />
                 <div className="flex-1">
                   <div className="flex items-center gap-2">
@@ -520,25 +610,39 @@ export function MusicDetail() {
                       <ShieldCheck className={`w-4 h-4 ${iconColor}`} />
                     )}
                   </div>
-                  <p className={`${textColorTertiary} text-sm`}>
-                    {new Date(music.createdAt).toLocaleDateString("zh-CN")}
-                  </p>
+                  <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-sm ${textColorTertiary}`}>
+                    <span>{new Date(music.createdAt).toLocaleDateString("zh-CN")}</span>
+                    <span className="opacity-60">·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Play className="w-3.5 h-3.5" />
+                      <span>{music.duration}s</span>
+                    </span>
+                    {shouldShowPlayCount && (
+                      <>
+                        <span className="opacity-60">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Headphones className="w-3.5 h-3.5" />
+                          <span>{formatPlayCount(displayedPlayCount)}</span>
+                        </span>
+                      </>
+                    )}
+                  </div>
                 </div>
               </button>
 
               {/* Music Info */}
               <div>
                 <h2 className={`text-2xl font-bold ${textColor} mb-2`}>
-                  {music.title}
+                  {truncateDisplayText(music.title, 9)}
                 </h2>
                 <p className={`${textColorSecondary} text-base mb-3`}>
-                  {music.description}
+                  {truncateDisplayText(music.description, 18)}
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  {music.tags.map((tag) => (
+                  {music.tags.slice(0, 3).map((tag) => (
                     <span
                       key={tag}
-                      className={`px-3 py-1 ${buttonBgLight} backdrop-blur-md ${textColor} text-sm rounded-full`}
+                      className={`px-3 py-1 ${buttonBg} backdrop-blur-md ${textColor} text-sm rounded-full`}
                     >
                       #{tag}
                     </span>
@@ -552,14 +656,14 @@ export function MusicDetail() {
                   onClick={handleResonance}
                   className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-medium transition-all ${
                     isResonated
-                      ? (isLight ? "bg-gray-900 text-white" : "bg-white text-indigo-600")
-                      : `${buttonBgLight} backdrop-blur-md ${textColor}`
+                      ? "bg-white text-indigo-600"
+                      : `${buttonBg} backdrop-blur-md ${textColor}`
                   }`}
                   whileTap={{ scale: 0.95 }}
                 >
                   <Heart
                     className={`w-5 h-5 ${
-                      isResonated ? (isLight ? "fill-white" : "fill-indigo-600") : ""
+                      isResonated ? "fill-indigo-600" : ""
                     }`}
                   />
                   <span className="text-sm">
@@ -572,7 +676,7 @@ export function MusicDetail() {
                   className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-medium transition-all ${
                     isFavorited
                       ? "bg-yellow-500 text-white"
-                      : `${buttonBgLight} backdrop-blur-md ${textColor}`
+                      : `${buttonBg} backdrop-blur-md ${textColor}`
                   }`}
                   whileTap={{ scale: 0.95 }}
                 >
@@ -585,7 +689,7 @@ export function MusicDetail() {
 
                 <motion.button
                   onClick={() => setShowShareModal(true)}
-                  className={`flex items-center justify-center gap-2 py-3 px-4 ${buttonBgLight} backdrop-blur-md ${textColor} rounded-xl font-medium`}
+                  className={`flex items-center justify-center gap-2 py-3 px-4 ${buttonBg} backdrop-blur-md ${textColor} rounded-xl font-medium`}
                   whileTap={{ scale: 0.95 }}
                 >
                   <Share2 className="w-5 h-5" />
@@ -616,6 +720,7 @@ export function MusicDetail() {
         isOpen={showCardModal}
         onClose={() => setShowCardModal(false)}
         music={music}
+        resonators={recentResonators}
       />
     </div>
   );

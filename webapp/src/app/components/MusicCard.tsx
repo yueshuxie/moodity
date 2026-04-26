@@ -1,5 +1,5 @@
 import { FrontendMusic, resolveMusicGradientClass, resolveMusicGradientStyle } from "../config/adapters";
-import { Heart, Star, Play, Shield, Lock, Link2, Globe } from "lucide-react";
+import { Heart, Star, Play, Shield, Lock, Link2, Globe, Headphones } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
@@ -7,6 +7,7 @@ import { FollowButton } from "./FollowButton";
 import { useAuth } from "../contexts/AuthContext";
 import { UserAvatar } from "./UserAvatar";
 import { LoginRequiredDialog } from "./LoginRequiredDialog";
+import { formatPlayCount } from "../utils/metrics";
 
 interface MusicCardProps {
   music: FrontendMusic;
@@ -120,6 +121,7 @@ export function MusicCard({
     normalizedVisibility === "private" ||
     normalizedVisibility === "shared" ||
     normalizedVisibility === "public";
+  const shouldShowPlayCount = (music.playCount ?? 0) > 0;
 
   return (
     <motion.div
@@ -228,6 +230,13 @@ export function MusicCard({
             <span>{music.duration}s</span>
           </span>
 
+          {shouldShowPlayCount && (
+            <span className="flex items-center gap-1 text-sm text-gray-700">
+              <Headphones className="w-4 h-4" />
+              <span>{formatPlayCount(music.playCount)}</span>
+            </span>
+          )}
+
           <button
             onClick={handleResonance}
             className={`flex items-center gap-1 text-sm transition-colors ${
@@ -240,7 +249,7 @@ export function MusicCard({
               className={`w-4 h-4 ${music.isResonated ? "fill-indigo-600" : ""}`} 
             />
             <span className="font-medium">
-              {music.isResonated ? "我也是" : "我也是"} {music.resonanceCount}
+              {music.resonanceCount}
             </span>
           </button>
 

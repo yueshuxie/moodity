@@ -12,6 +12,10 @@ const REFRESH_TOKEN_KEY = 'gm_refresh_token';
 const TOKEN_EXPIRES_KEY = 'gm_token_expires';
 const REQUEST_TIMEOUT_MS = 10000;
 
+interface RequestOptions extends RequestInit {
+  timeoutMs?: number;
+}
+
 // API Response types
 export interface ApiResponse<T> {
   code: number;
@@ -154,6 +158,21 @@ export interface MoodScenesResponse {
   items: MoodScene[];
 }
 
+export interface WeatherContextResponse {
+  provider: string;
+  weatherCode: 'sunny' | 'rainy' | 'cloudy' | 'snowy' | string;
+  weatherLabel: string;
+  weatherDescription: string;
+  weatherIcon: string;
+  timeOfDayCode: 'morning' | 'afternoon' | 'evening' | 'late_night' | string;
+  timeOfDayLabel: string;
+  locationName: string;
+  latitude: number;
+  longitude: number;
+  temperatureC?: number;
+  isFallback: boolean;
+}
+
 // Music types
 export interface MusicAuthor {
   id: string;
@@ -165,6 +184,7 @@ export interface Music {
   id: string;
   title: string;
   description?: string;
+  generationPrompt?: string;
   lyrics?: string;
   tags: string[];
   emotionType?: string;
@@ -196,6 +216,7 @@ export interface Music {
 export interface MusicGenerationConfig {
   style?: string;
   instruments?: string[];
+  vocalStyle?: string;
   tempo?: string;
   duration?: number;
   bpm?: number;
@@ -226,6 +247,7 @@ export interface MusicGenerationJob {
 export interface AdvancedConfig {
   style?: string;
   instruments?: string[];
+  vocalStyle?: string;
   tempo?: string;
   duration?: number;
   bpm?: number;
@@ -424,14 +446,15 @@ export function isTokenExpired(): boolean {
 
 async function request<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestOptions = {}
 ): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`;
+  const { timeoutMs, ...fetchOptions } = options;
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'Accept-Language': 'zh-CN',
-    ...((options.headers as Record<string, string>) || {}),
+    ...((fetchOptions.headers as Record<string, string>) || {}),
   };
 
   // Add auth token if available
@@ -440,17 +463,18 @@ async function request<T>(
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const controller = options.signal ? null : new AbortController();
+  const controller = fetchOptions.signal ? null : new AbortController();
+  const actualTimeoutMs = timeoutMs ?? REQUEST_TIMEOUT_MS;
   const timeoutId = controller
-    ? window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+    ? window.setTimeout(() => controller.abort(), actualTimeoutMs)
     : null;
 
   let response: Response;
   try {
     response = await fetch(url, {
-      ...options,
+      ...fetchOptions,
       headers,
-      signal: options.signal || controller?.signal,
+      signal: fetchOptions.signal || controller?.signal,
     });
   } catch (error) {
     if (timeoutId) {
@@ -482,7 +506,7 @@ async function request<T>(
       // Retry the request
       headers['Authorization'] = `Bearer ${getAccessToken()}`;
       const retryResponse = await fetch(url, {
-        ...options,
+        ...fetchOptions,
         headers,
       });
       return handleResponse<T>(retryResponse);
@@ -565,6 +589,15 @@ export class ApiError extends Error {
   }
 }
 
+export function isMusicAlreadyPublishedError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.statusCode === 400 &&
+    typeof error.message === "string" &&
+    error.message.includes("音乐已发布")
+  );
+}
+
 // ==================== Token Refresh ====================
 
 async function refreshAccessToken(): Promise<boolean> {
@@ -622,6 +655,7 @@ export const authApi = {
   }) => request<AuthResult>('/auth/register', {
     method: 'POST',
     body: JSON.stringify(data),
+    timeoutMs: 30000,
   }),
 
   login: (email: string, password: string) =>
@@ -661,6 +695,26 @@ export const metaApi = {
 
   getMoodScenes: () =>
     request<MoodScenesResponse>('/meta/mood-scenes'),
+
+  getWeatherContext: (
+    lat: number,
+    lon: number,
+    options?: { lang?: 'zh' | 'en'; provider?: 'auto' | 'weatherapi' | 'openweather' },
+  ) => {
+    const query = new URLSearchParams();
+    query.set('lat', lat.toString());
+    query.set('lon', lon.toString());
+
+    if (options?.lang) {
+      query.set('lang', options.lang);
+    }
+
+    if (options?.provider) {
+      query.set('provider', options.provider);
+    }
+
+    return request<WeatherContextResponse>(`/meta/weather?${query}`);
+  },
 };
 
 // ==================== Music API ====================
@@ -675,28 +729,47 @@ export const musicApi = {
   getGenerationJob: (jobId: string) =>
     request<MusicGenerationJob>(`/music-generations/${jobId}`),
 
-  listMusic: (params?: {
-    type?: 'discover' | 'my' | 'favorites';
-    sort?: 'hot' | 'latest' | 'resonance';
-    emotionTag?: string;
-    search?: string;
-    page?: number;
-    pageSize?: number;
-  }) => {
+  listMusic: (
+    params?: {
+      type?: 'discover' | 'my' | 'favorites';
+      sort?: 'recommended' | 'hot' | 'latest' | 'resonance';
+      emotionTag?: string;
+      search?: string;
+      authorId?: string;
+      page?: number;
+      pageSize?: number;
+    },
+    requestOptions?: Pick<RequestOptions, 'timeoutMs'>
+  ) => {
     const query = new URLSearchParams();
     if (params?.type) query.set('type', params.type);
     if (params?.sort) query.set('sort', params.sort);
     if (params?.emotionTag) query.set('emotionTag', params.emotionTag);
     if (params?.search) query.set('search', params.search);
+    if (params?.authorId) query.set('authorId', params.authorId);
     if (params?.page) query.set('page', params.page.toString());
     if (params?.pageSize) query.set('pageSize', params.pageSize.toString());
-    return request<{ items: Music[]; pagination: PaginationMeta }>(`/musics?${query}`);
+    return request<{ items: Music[]; pagination: PaginationMeta }>(`/musics?${query}`, {
+      method: 'GET',
+      ...requestOptions,
+    });
   },
 
   getMusic: (id: string, shareToken?: string) => {
     const query = shareToken ? `?shareToken=${shareToken}` : '';
     return request<Music>(`/musics/${id}${query}`);
   },
+
+  reportPlay: (id: string, data?: { shareToken?: string }) =>
+    request<{ message: string; playCount: number }>(`/musics/${id}/play`, {
+      method: 'POST',
+      body: JSON.stringify(data || {}),
+    }),
+
+  getDownloadUrl: (id: string) =>
+    request<{ downloadUrl: string }>(`/musics/${id}/download`, {
+      method: 'GET',
+    }),
 
   deleteMusic: (id: string) =>
     request<void>(`/musics/${id}`, { method: 'DELETE' }),
@@ -726,11 +799,13 @@ export const socialApi = {
   createResonance: (musicId: string) =>
     request<{ message: string }>(`/musics/${musicId}/resonances`, {
       method: 'POST',
+      timeoutMs: 30000,
     }),
 
   removeResonance: (musicId: string) =>
     request<{ message: string }>(`/musics/${musicId}/resonances`, {
       method: 'DELETE',
+      timeoutMs: 30000,
     }),
 
   createFavorite: (musicId: string) =>
@@ -744,7 +819,19 @@ export const socialApi = {
     }),
 
   getRecentResonators: (musicId: string, limit = 6) =>
-    request<{ items: RecentResonator[] }>(`/musics/${musicId}/resonators?limit=${limit}`),
+    request<{ items: RecentResonator[] }>(`/musics/${musicId}/resonators?limit=${limit}`, {
+      timeoutMs: 15000,
+    }),
+
+  createFollow: (userId: string) =>
+    request<{ message: string }>(`/users/${userId}/follow`, {
+      method: 'POST',
+    }),
+
+  removeFollow: (userId: string) =>
+    request<{ message: string }>(`/users/${userId}/follow`, {
+      method: 'DELETE',
+    }),
 };
 
 // ==================== Copyright API ====================

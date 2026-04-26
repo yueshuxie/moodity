@@ -1,50 +1,45 @@
-import { useState, useEffect, useCallback } from "react";
-import { MusicCard } from "../components/MusicCard";
+import { useState, useEffect, useCallback, useMemo, type CSSProperties } from "react";
+import { DiscoverCard } from "../components/DiscoverCard";
 import { FrontendMusic, adaptMusic } from "../config/adapters";
 import { musicApi, socialApi } from "../services/api";
 import { useAuth } from "../contexts/AuthContext";
+import { useConfig } from "../config/ConfigContext";
 import { motion, AnimatePresence } from "motion/react";
 import { Search, SlidersHorizontal, X } from "lucide-react";
 import { useNavigate } from "react-router";
 import { usePlayer } from "../contexts/PlayerContext";
 
-// 情绪分类数据
-const emotionCategories = [
-  { id: "all", label: "全部", icon: "🎵", color: "bg-gray-400", tags: [] },
-  { id: "happy", label: "快乐", icon: "😊", color: "bg-yellow-400", tags: ["快乐", "欢乐", "兴奋"] },
-  { id: "calm", label: "平静", icon: "😌", color: "bg-blue-400", tags: ["平静", "放松", "治愈"] },
-  { id: "sad", label: "伤感", icon: "😢", color: "bg-indigo-400", tags: ["伤感", "思念", "孤独"] },
-  { id: "energetic", label: "活力", icon: "💪", color: "bg-orange-400", tags: ["活力", "振奋", "动力"] },
-  { id: "lonely", label: "孤单", icon: "💔", color: "bg-purple-400", tags: ["孤单", "失眠", "深夜"] },
-  { id: "romantic", label: "浪漫", icon: "💕", color: "bg-pink-400", tags: ["浪漫", "温暖", "温馨"] },
-];
-
-// 场景分类数据
-const sceneCategories = [
-  { id: "night", label: "深夜", icon: "🌙", tags: ["深夜", "失眠", "凌晨"] },
-  { id: "rain", label: "雨天", icon: "🌧️", tags: ["雨天", "下雨", "阴天"] },
-  { id: "commute", label: "通勤", icon: "🚗", tags: ["通勤", "路上", "开车"] },
-  { id: "work", label: "工作", icon: "💼", tags: ["工作", "加班", "学习"] },
-  { id: "relax", label: "放松", icon: "🛋️", tags: ["放松", "休息", "周末"] },
-  { id: "exercise", label: "运动", icon: "🏃", tags: ["运动", "跑步", "健身"] },
-];
-
 const tabThemes = {
+  recommended: "bg-gradient-to-r from-amber-400 via-fuchsia-500 to-violet-500 shadow-[0_10px_24px_rgba(192,38,211,0.24)]",
   resonance: "bg-gradient-to-r from-fuchsia-500 via-violet-500 to-indigo-500 shadow-[0_10px_24px_rgba(109,40,217,0.28)]",
   hot: "bg-gradient-to-r from-orange-400 via-rose-500 to-pink-500 shadow-[0_10px_24px_rgba(244,63,94,0.24)]",
   new: "bg-gradient-to-r from-emerald-400 via-cyan-500 to-sky-500 shadow-[0_10px_24px_rgba(6,182,212,0.22)]",
 } as const;
 
-const discoverMusicCache: Record<"resonance" | "hot" | "new", FrontendMusic[] | null> = {
-  resonance: null,
-  hot: null,
-  new: null,
-};
+type DiscoverTab = "recommended" | "resonance" | "hot" | "new";
+type DiscoverMusicCache = Record<DiscoverTab, FrontendMusic[] | null>;
+const discoverMusicCache: Record<string, DiscoverMusicCache> = {};
+
+function getDiscoverCacheScope(userId?: string) {
+  return userId || "guest";
+}
+
+function getDiscoverMusicCache(scope: string): DiscoverMusicCache {
+  if (!discoverMusicCache[scope]) {
+    discoverMusicCache[scope] = {
+      recommended: null,
+      resonance: null,
+      hot: null,
+      new: null,
+    };
+  }
+  return discoverMusicCache[scope];
+}
 
 export function Discover() {
-  const [activeTab, setActiveTab] = useState<"resonance" | "hot" | "new">("resonance");
-  const [musicList, setMusicList] = useState<FrontendMusic[]>(() => discoverMusicCache.resonance ?? []);
-  const [isLoading, setIsLoading] = useState(() => !discoverMusicCache.resonance);
+  const [activeTab, setActiveTab] = useState<DiscoverTab>("recommended");
+  const [musicList, setMusicList] = useState<FrontendMusic[]>(() => []);
+  const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedEmotion, setSelectedEmotion] = useState("all");
   const [selectedScene, setSelectedScene] = useState<string | null>(null);
@@ -52,11 +47,46 @@ export function Discover() {
   const [showFilterDrawer, setShowFilterDrawer] = useState(false);
   const navigate = useNavigate();
   const player = usePlayer();
-  const { isAuthenticated, refreshUser } = useAuth();
+  const { refreshUser, user } = useAuth();
+  const { emotions, scenes } = useConfig();
+  const cacheScope = getDiscoverCacheScope(user?.id);
+
+  const emotionCategories = useMemo(
+    () => [
+      {
+        id: "all",
+        label: "全部",
+        icon: "🎵",
+        selectedStyle: {
+          backgroundColor: "#9CA3AF",
+        } as CSSProperties,
+      },
+      ...emotions.map((emotion) => ({
+        id: emotion.code,
+        label: emotion.label,
+        icon: emotion.icon || "🎵",
+        selectedStyle: {
+          backgroundColor: emotion.themeConfig.primaryColor,
+        } as CSSProperties,
+      })),
+    ],
+    [emotions],
+  );
+
+  const sceneCategories = useMemo(
+    () =>
+      scenes.map((scene) => ({
+        id: scene.code,
+        label: scene.label,
+        icon: scene.emoji || scene.icon || "📍",
+      })),
+    [scenes],
+  );
 
   // Fetch discover music with per-tab cache.
-  const fetchMusic = useCallback(async (tab: "resonance" | "hot" | "new") => {
-    const hasCache = Boolean(discoverMusicCache[tab]);
+  const fetchMusic = useCallback(async (tab: DiscoverTab) => {
+    const scopedCache = getDiscoverMusicCache(cacheScope);
+    const hasCache = Boolean(scopedCache[tab]);
     if (!hasCache) {
       setIsLoading(true);
     }
@@ -64,14 +94,16 @@ export function Discover() {
       const response = await musicApi.listMusic({
         type: 'discover',
         sort:
-          tab === "hot"
+          tab === "recommended"
+            ? "recommended"
+            : tab === "hot"
             ? "hot"
             : tab === "new"
               ? "latest"
               : "resonance",
       });
       const adapted = response.items.map(m => adaptMusic(m));
-      discoverMusicCache[tab] = adapted;
+      getDiscoverMusicCache(cacheScope)[tab] = adapted;
       setMusicList(adapted);
     } catch (error) {
       console.error('Failed to fetch discover music:', error);
@@ -83,13 +115,13 @@ export function Discover() {
         setIsLoading(false);
       }
     }
-  }, []);
+  }, [cacheScope]);
 
   useEffect(() => {
-    const cached = discoverMusicCache[activeTab];
+    const cached = getDiscoverMusicCache(cacheScope)[activeTab];
+    setMusicList(cached ?? []);
+    setIsLoading(!cached);
     if (cached) {
-      setMusicList(cached);
-      setIsLoading(false);
       return;
     }
 
@@ -100,46 +132,6 @@ export function Discover() {
   const allTags = Array.from(
     new Set(musicList.flatMap((music) => music.tags))
   ).slice(0, 20); // 只显示前20个热门标签
-
-  const handleResonance = async (id: string) => {
-    const target = musicList.find((music) => music.id === id);
-    if (!target) return;
-
-    try {
-      if (target.isResonated) {
-        await socialApi.removeResonance(id);
-      } else {
-        await socialApi.createResonance(id);
-      }
-
-      setMusicList((prev) =>
-        prev.map((music) =>
-          music.id === id
-            ? {
-                ...music,
-                isResonated: !music.isResonated,
-                resonanceCount: music.isResonated
-                  ? Math.max(0, music.resonanceCount - 1)
-                  : music.resonanceCount + 1,
-              }
-            : music
-        )
-      );
-      discoverMusicCache[activeTab] = (discoverMusicCache[activeTab] ?? musicList).map((music) =>
-        music.id === id
-          ? {
-              ...music,
-              isResonated: !music.isResonated,
-              resonanceCount: music.isResonated
-                ? Math.max(0, music.resonanceCount - 1)
-                : music.resonanceCount + 1,
-            }
-          : music
-      );
-    } catch (error) {
-      console.error("Failed to update resonance:", error);
-    }
-  };
 
   const handleFavorite = async (id: string) => {
     const target = musicList.find((music) => music.id === id);
@@ -159,7 +151,8 @@ export function Discover() {
             : music
         )
       );
-      discoverMusicCache[activeTab] = (discoverMusicCache[activeTab] ?? musicList).map((music) =>
+      const scopedCache = getDiscoverMusicCache(cacheScope);
+      scopedCache[activeTab] = (scopedCache[activeTab] ?? musicList).map((music) =>
         music.id === id
           ? { ...music, isFavorited: !music.isFavorited }
           : music
@@ -176,19 +169,25 @@ export function Discover() {
     // 情绪分类筛选
     if (selectedEmotion !== "all") {
       const category = emotionCategories.find(c => c.id === selectedEmotion);
-      if (category && category.tags) {
+      if (category) {
         list = list.filter((music) =>
-          music.tags.some((tag) => category.tags!.includes(tag))
+          music.emotionType === category.id ||
+          music.emotionLabel === category.label ||
+          music.tags.includes(category.label) ||
+          music.tags.includes(category.id)
         );
       }
     }
 
-    // 场景筛选
+    // 使用场景筛选
     if (selectedScene) {
       const scene = sceneCategories.find(s => s.id === selectedScene);
-      if (scene && scene.tags) {
+      if (scene) {
         list = list.filter((music) =>
-          music.tags.some((tag) => scene.tags!.includes(tag))
+          music.scenePreset === scene.id ||
+          music.sceneLabel === scene.label ||
+          music.tags.includes(scene.label) ||
+          music.tags.includes(scene.id)
         );
       }
     }
@@ -230,12 +229,6 @@ export function Discover() {
 
   const displayList = getDisplayList();
 
-  const tabs = [
-    { key: "resonance", label: "共鸣" },
-    { key: "hot", label: "热门" },
-    { key: "new", label: "最新" },
-  ] as const;
-
   const hasActiveFilters = selectedEmotion !== "all" || selectedScene || selectedTags.length > 0;
 
   return (
@@ -274,7 +267,12 @@ export function Discover() {
 
           {/* Tabs */}
           <div className="flex gap-2">
-            {tabs.map((tab) => (
+            {[
+              { key: "recommended" as const, label: "推荐" },
+              { key: "resonance" as const, label: "共鸣" },
+              { key: "hot" as const, label: "热门" },
+              { key: "new" as const, label: "最新" },
+            ].map((tab) => (
               <motion.button
                 key={tab.key}
                 onClick={() => setActiveTab(tab.key)}
@@ -335,7 +333,7 @@ export function Discover() {
       )}
 
       {/* Content */}
-      <div className="px-6 py-4 space-y-4">
+      <div className="px-3 py-4">
         {isLoading ? (
           <div className="flex flex-col items-center justify-center py-12">
             <div className="w-8 h-8 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin mb-4" />
@@ -343,6 +341,17 @@ export function Discover() {
           </div>
         ) : (
           <>
+            {activeTab === "recommended" && !hasActiveFilters && (
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+              >
+                <p className="text-sm text-gray-600 mb-4">
+                  综合播放、共鸣、收藏与新鲜度，为你推荐
+                </p>
+              </motion.div>
+            )}
+
             {activeTab === "resonance" && !hasActiveFilters && (
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
@@ -376,17 +385,15 @@ export function Discover() {
               </motion.div>
             )}
 
-            {/* Music List */}
+            {/* Music List - 2 Column Masonry */}
             {displayList.length > 0 ? (
-              <div className="space-y-4 pb-4">
+              <div className="columns-2 gap-3 pb-4">
                 {displayList.map((music, index) => (
-                  <MusicCard
+                  <DiscoverCard
                     key={music.id}
                     music={music}
-                    onResonance={handleResonance}
                     onFavorite={handleFavorite}
                     onClick={() => {
-                      // 设置播放列表并跳转
                       const filterDesc = hasActiveFilters
                         ? ` - ${selectedEmotion !== 'all' ? emotionCategories.find(c => c.id === selectedEmotion)?.label : ''}${selectedScene ? ' - ' + sceneCategories.find(s => s.id === selectedScene)?.label : ''}${selectedTags.length > 0 ? ' - 已筛选' : ''}`
                         : '';
@@ -395,7 +402,15 @@ export function Discover() {
                         displayList,
                         index,
                         'discover',
-                        `发现 - ${activeTab === 'hot' ? '热门' : activeTab === 'new' ? '最新' : '共鸣'}${filterDesc}`
+                        `发现 - ${
+                          activeTab === 'recommended'
+                            ? '推荐'
+                            : activeTab === 'hot'
+                              ? '热门'
+                              : activeTab === 'new'
+                                ? '最新'
+                                : '共鸣'
+                        }${filterDesc}`
                       );
                       navigate('/play');
                     }}
@@ -462,9 +477,10 @@ export function Discover() {
                         onClick={() => setSelectedEmotion(category.id)}
                         className={`px-3 py-1.5 rounded-lg text-xs transition-all ${
                           selectedEmotion === category.id
-                            ? `${category.color} text-white shadow-sm`
+                            ? "text-white shadow-sm"
                             : "bg-gray-100 text-gray-700 hover:bg-gray-200"
                         }`}
+                        style={selectedEmotion === category.id ? category.selectedStyle : undefined}
                       >
                         <span className="mr-1 text-sm">{category.icon}</span>
                         {category.label}
@@ -475,7 +491,7 @@ export function Discover() {
 
                 {/* Scene Category */}
                 <div>
-                  <h3 className="text-sm font-semibold text-gray-900 mb-3">场景分类</h3>
+                  <h3 className="text-sm font-semibold text-gray-900 mb-3">使用场景</h3>
                   <div className="flex flex-wrap gap-2">
                     {sceneCategories.map((scene) => (
                       <button
@@ -516,7 +532,7 @@ export function Discover() {
               </div>
 
               {/* Bottom Actions */}
-              <div className="sticky bottom-0 bg-white border-t border-gray-200 px-6 py-4 flex gap-3">
+              <div className="sticky bottom-0 bg-white border-t border-gray-200 px-6 py-4 pb-[calc(env(safe-area-inset-bottom)+5rem)] safe-bottom flex gap-3">
                 <button
                   onClick={handleResetFilters}
                   className="flex-1 py-3 bg-gray-100 text-gray-700 rounded-xl font-medium hover:bg-gray-200"

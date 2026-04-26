@@ -11,13 +11,20 @@ import { useAuth } from "../contexts/AuthContext";
 import { usePlayer } from "../contexts/PlayerContext";
 import { Waveform } from "../components/Waveform";
 import { ParticleEffect } from "../components/ParticleEffect";
-import { Play as PlayIcon, Pause, Heart, Star, Share2, ShieldCheck, ChevronUp, ChevronDown } from "lucide-react";
+import { Play as PlayIcon, Heart, Star, Share2, ChevronUp, ChevronDown, Headphones } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { useNavigate } from "react-router";
 import { ShareModal } from "../components/ShareModal";
 import { ShareCardModal } from "../components/ShareCardModal";
 import { FollowButton } from "../components/FollowButton";
 import { UserAvatar } from "../components/UserAvatar";
+import { formatPlayCount } from "../utils/metrics";
+
+function truncateDisplayText(value: string | undefined | null, maxLength: number) {
+  const text = (value || "").trim();
+  if (text.length <= maxLength) return text;
+  return `${text.slice(0, maxLength)}...`;
+}
 
 export function Play() {
   const {
@@ -36,6 +43,10 @@ export function Play() {
 
   const { user, refreshUser } = useAuth();
   const currentUserId = user?.id;
+  const shouldShowPlayCount = (currentMusic?.playCount ?? 0) > 0;
+  const isPublicMusic = currentMusic?.visibility === "public";
+  const canLoadRecentResonators =
+    isPublicMusic && (currentMusic?.resonanceCount ?? 0) > 0;
 
   const [isLoadingDiscover, setIsLoadingDiscover] = useState(false);
   const [showResonanceList, setShowResonanceList] = useState(false);
@@ -135,7 +146,7 @@ export function Play() {
     let cancelled = false;
 
     const loadRecentResonators = async () => {
-      if (!currentMusic?.id || currentMusic.resonanceCount <= 0) {
+      if (!currentMusic?.id || !canLoadRecentResonators) {
         setRecentResonators([]);
         return;
       }
@@ -158,7 +169,7 @@ export function Play() {
     return () => {
       cancelled = true;
     };
-  }, [currentMusic?.id, currentMusic?.resonanceCount]);
+  }, [canLoadRecentResonators, currentMusic?.id]);
 
   // Touch swipe handlers
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -206,7 +217,9 @@ export function Play() {
           : currentMusic.resonanceCount + 1,
       });
 
-      if (currentMusic.isResonated) {
+      if (!isPublicMusic) {
+        setRecentResonators([]);
+      } else if (currentMusic.isResonated) {
         setRecentResonators((items) => items.filter((item) => item.id !== currentUserId));
       } else if (currentUserId && user) {
         setRecentResonators((items) => [
@@ -226,14 +239,18 @@ export function Play() {
           updateMusicInPlaylist(currentMusic.id, {
             isResonated: false,
           });
-          setRecentResonators((items) => items.filter((item) => item.id !== currentUserId));
+          if (isPublicMusic) {
+            setRecentResonators((items) => items.filter((item) => item.id !== currentUserId));
+          } else {
+            setRecentResonators([]);
+          }
         }
 
         if (error.statusCode === 400 && !wasResonated) {
           updateMusicInPlaylist(currentMusic.id, {
             isResonated: true,
           });
-          if (currentUserId && user) {
+          if (isPublicMusic && currentUserId && user) {
             setRecentResonators((items) => [
               {
                 id: currentUserId,
@@ -252,7 +269,7 @@ export function Play() {
     }
 
     // Show resonance list when user resonates
-    if (!wasResonated) {
+    if (!wasResonated && isPublicMusic) {
       setShowResonanceList(true);
       setTimeout(() => setShowResonanceList(false), 5000);
     }
@@ -327,13 +344,21 @@ export function Play() {
     );
   }
 
-  // 如果没有音乐，显示加载中
+  // 如果没有音乐，引导用户去创作
   if (!currentMusic) {
     return (
-      <div className="fixed inset-0 bg-white flex items-center justify-center">
-        <div className="flex items-center gap-3">
-          <div className="w-6 h-6 border-4 border-gray-200 border-t-indigo-500 rounded-full animate-spin" />
-          <p className="text-gray-600 text-sm">加载中...</p>
+      <div className="fixed inset-0 bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center">
+        <ParticleEffect type="bubbles" density={20} />
+        <div className="relative z-10 text-center px-8">
+          <div className="text-6xl mb-6">🎵</div>
+          <h2 className="text-2xl font-bold text-white mb-3">还没有音乐</h2>
+          <p className="text-white/80 text-base mb-8">成为第一个用心情创作音乐的人吧</p>
+          <button
+            onClick={() => navigate('/create')}
+            className="px-8 py-3 bg-white text-indigo-600 font-semibold rounded-full shadow-lg hover:bg-white/90 transition-all active:scale-95"
+          >
+            开始创作
+          </button>
         </div>
       </div>
     );
@@ -400,7 +425,7 @@ export function Play() {
 
             {/* Resonance List Popup */}
             <AnimatePresence>
-              {showResonanceList && currentMusic.resonanceCount > 0 && (
+              {showResonanceList && isPublicMusic && currentMusic.resonanceCount > 0 && (
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
@@ -455,31 +480,33 @@ export function Play() {
               )}
             </AnimatePresence>
 
-            {/* Center - Waveform */}
-            <div className="flex-1 flex items-center justify-center px-6">
-              <div className="w-full max-w-md">
-                <Waveform isPlaying={isPlaying} color="bg-white/80" size="lg" barCount={50} />
-              </div>
-            </div>
-
-            {/* Play/Pause Button */}
-            <div
-              className={`absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 transition-all duration-200 ${
-                controlsVisible ? "opacity-100" : "opacity-0 pointer-events-none"
-              }`}
-              onClick={stopPropagation}
-            >
-              <motion.button
-                onClick={togglePlayback}
-                className="w-20 h-20 bg-white/30 backdrop-blur-md rounded-full flex items-center justify-center shadow-2xl"
-                whileTap={{ scale: 0.9 }}
-              >
+            {/* Center - Waveform - 整个区域可点击播放/暂停 */}
+            <div className="flex-1 flex items-center justify-center px-6" onClick={(e) => { e.stopPropagation(); togglePlayback(); }}>
+              <AnimatePresence mode="wait" initial={false}>
                 {isPlaying ? (
-                  <Pause className="w-10 h-10 text-white" fill="white" />
+                  <motion.div
+                    key="waveform"
+                    className="w-full max-w-md pointer-events-none"
+                    initial={{ opacity: 0, scale: 0.96 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.96 }}
+                    transition={{ duration: 0.18, ease: "easeOut" }}
+                  >
+                    <Waveform isPlaying color="bg-white/80" size="lg" barCount={50} />
+                  </motion.div>
                 ) : (
-                  <PlayIcon className="w-10 h-10 text-white ml-1" fill="white" />
+                  <motion.div
+                    key="play-button"
+                    className="w-20 h-20 bg-white/30 backdrop-blur-md rounded-full flex items-center justify-center shadow-2xl pointer-events-none"
+                    initial={{ opacity: 0, scale: 0.92 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.92 }}
+                    transition={{ duration: 0.18, ease: "easeOut" }}
+                  >
+                    <PlayIcon className="w-10 h-10 text-white ml-1" fill="white" />
+                  </motion.div>
                 )}
-              </motion.button>
+              </AnimatePresence>
             </div>
 
             {/* Bottom Info */}
@@ -507,9 +534,23 @@ export function Play() {
                   />
                   <div>
                     <p className="text-white font-semibold">{currentMusic.author}</p>
-                    <p className="text-white/70 text-sm">
-                      {new Date(currentMusic.createdAt).toLocaleDateString("zh-CN")}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-white/70">
+                      <span>{new Date(currentMusic.createdAt).toLocaleDateString("zh-CN")}</span>
+                      <span className="opacity-60">·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <PlayIcon className="w-3.5 h-3.5" />
+                        <span>{currentMusic.duration}s</span>
+                      </span>
+                      {shouldShowPlayCount && (
+                        <>
+                          <span className="opacity-60">·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <Headphones className="w-3.5 h-3.5" />
+                            <span>{formatPlayCount(currentMusic.playCount)}</span>
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
                 {/* {currentMusic.authorId && currentMusic.authorId !== currentUserId && (
@@ -520,13 +561,13 @@ export function Play() {
               {/* Music Info */}
               <div>
                 <h2 className="text-2xl font-bold text-white mb-2">
-                  {currentMusic.title}
+                  {truncateDisplayText(currentMusic.title, 9)}
                 </h2>
                 <p className="text-white/90 text-base mb-3">
-                  💭 "{currentMusic.description}"
+                  💭 "{truncateDisplayText(currentMusic.description, 18)}"
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  {currentMusic.tags.map((tag) => (
+                  {currentMusic.tags.slice(0, 3).map((tag) => (
                     <span
                       key={tag}
                       className="px-3 py-1 bg-white/20 backdrop-blur-md text-white text-sm rounded-full"
@@ -602,25 +643,6 @@ export function Play() {
             </div>
           </div>
 
-          {/* Swipe hint */}
-          <div
-            className={`absolute bottom-32 left-0 right-0 flex flex-col items-center gap-1 pointer-events-none transition-opacity duration-200 ${
-              controlsVisible ? "opacity-100" : "opacity-0"
-            }`}
-          >
-            {currentIndex > 0 && (
-              <div className="flex flex-col items-center">
-                <ChevronUp className="w-5 h-5 text-white/40" />
-                <p className="text-white/40 text-xs">上一首</p>
-              </div>
-            )}
-            {currentIndex < playlist.length - 1 && (
-              <div className="flex flex-col items-center">
-                <ChevronDown className="w-5 h-5 text-white/40" />
-                <p className="text-white/40 text-xs">下一首</p>
-              </div>
-            )}
-          </div>
         </motion.div>
       </AnimatePresence>
 
@@ -640,6 +662,7 @@ export function Play() {
         isOpen={showCardModal}
         onClose={() => setShowCardModal(false)}
         music={currentMusic}
+        resonators={recentResonators}
       />
     </div>
   );

@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
 import { User as UserIcon } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { API_BASE_URL } from "../services/api";
+import { getCachedDataUrl, precacheImage } from "../services/imageCache";
 
 const STORAGE_HOST_HINT = ".amazonaws.com";
 const STORAGE_URL_KEY_HINTS = ["/audio/", "/images/"];
@@ -20,7 +22,11 @@ function looksLikeStorageUrl(url: string): boolean {
   }
 }
 
-function resolveAvatarSrc(raw?: string | null) {
+export function resolveAvatarSrc(raw?: string | null) {
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+
   if (!raw) {
     return undefined;
   }
@@ -45,7 +51,9 @@ interface UserAvatarProps {
   src?: string | null;
   name?: string | null;
   className?: string;
+  style?: React.CSSProperties;
   fallbackClassName?: string;
+  fallbackStyle?: React.CSSProperties;
 }
 
 function getAvatarFallbackText(name?: string | null) {
@@ -64,15 +72,44 @@ export function UserAvatar({
   src,
   name,
   className,
+  style,
   fallbackClassName = "bg-indigo-100 text-indigo-700",
+  fallbackStyle,
 }: UserAvatarProps) {
   const fallbackText = getAvatarFallbackText(name);
   const resolvedSrc = resolveAvatarSrc(src);
+  const [displaySrc, setDisplaySrc] = useState<string | undefined>(() => {
+    if (!resolvedSrc) {
+      return undefined;
+    }
+    return getCachedDataUrl(resolvedSrc) ?? resolvedSrc;
+  });
+
+  useEffect(() => {
+    if (!resolvedSrc) {
+      setDisplaySrc(undefined);
+      return;
+    }
+
+    const cachedDataUrl = getCachedDataUrl(resolvedSrc);
+    setDisplaySrc(cachedDataUrl ?? resolvedSrc);
+
+    if (!cachedDataUrl) {
+      void precacheImage(resolvedSrc);
+    }
+  }, [resolvedSrc]);
 
   return (
-    <Avatar className={className}>
-      <AvatarImage src={resolvedSrc} alt={name || "avatar"} className="object-cover" />
-      <AvatarFallback className={fallbackClassName}>
+    <Avatar className={className} style={style}>
+      <AvatarImage
+        src={displaySrc}
+        alt={name || "avatar"}
+        className="object-cover"
+        onLoad={() => {
+          if (resolvedSrc) precacheImage(resolvedSrc);
+        }}
+      />
+      <AvatarFallback delayMs={180} className={fallbackClassName} style={fallbackStyle}>
         {fallbackText ? (
           <span className="text-sm font-semibold">{fallbackText}</span>
         ) : (

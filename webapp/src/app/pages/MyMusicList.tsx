@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { FrontendMusic, adaptMusic } from "../config/adapters";
-import { musicApi, socialApi } from "../services/api";
+import { isMusicAlreadyPublishedError, musicApi, socialApi } from "../services/api";
 import { MusicCard } from "../components/MusicCard";
 import { ChevronLeft, Music as MusicIcon, Heart } from "lucide-react";
 import { motion } from "motion/react";
@@ -9,10 +9,38 @@ import { usePlayer } from "../contexts/PlayerContext";
 import { useAuth } from "../contexts/AuthContext";
 import { useCredits } from "../contexts/CreditsContext";
 import { toast } from "sonner";
-import { extractShareToken, normalizeShareUrl } from "../services/share";
+import {
+  buildMusicShareCopyText,
+  extractShareToken,
+  normalizeShareUrl,
+} from "../services/share";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 
-const musicListCache: Partial<Record<"created" | "favorited", FrontendMusic[]>> = {};
+type MusicListCacheScope = Partial<Record<MyMusicListType, FrontendMusic[]>>;
+type MyMusicListType = "created" | "favorited";
+
+const musicListCache: Record<string, MusicListCacheScope> = {};
+const MY_MUSIC_LIST_GUEST_SCOPE = "guest";
+
+function getMyMusicListScope(userId?: string) {
+  return userId || MY_MUSIC_LIST_GUEST_SCOPE;
+}
+
+function getMyMusicListScopeCache(userId?: string): MusicListCacheScope {
+  const scope = getMyMusicListScope(userId);
+  if (!musicListCache[scope]) {
+    musicListCache[scope] = {};
+  }
+  return musicListCache[scope]!;
+}
+
+function getScopedMusicList(
+  scopeCache: MusicListCacheScope,
+  type: MyMusicListType,
+) {
+  return scopeCache[type] ?? [];
+}
+
 type PendingVisibilityActionType = "publish" | "unshare" | "unpublish";
 
 interface PendingVisibilityAction {
@@ -24,19 +52,21 @@ export function MyMusicList() {
   const navigate = useNavigate();
   const { type } = useParams<{ type: "created" | "favorited" }>();
   const [searchParams] = useSearchParams();
-  const cacheKey = type === "favorited" ? "favorited" : "created";
+  const listType: MyMusicListType = type === "favorited" ? "favorited" : "created";
+  const { refreshUser, user } = useAuth();
+  const cacheScope = getMyMusicListScopeCache(user?.id);
   const [musicList, setMusicList] = useState<FrontendMusic[]>([]);
-  const [isLoading, setIsLoading] = useState(
-    () => !musicListCache[cacheKey],
-  );
+  const [isLoading, setIsLoading] = useState(() => {
+    const cachedList = getScopedMusicList(cacheScope, listType);
+    return !cachedList.length;
+  });
   const [pendingAction, setPendingAction] = useState<PendingVisibilityAction | null>(
     null,
   );
   const [isActionProcessing, setIsActionProcessing] = useState(false);
   const player = usePlayer();
-  const { refreshUser } = useAuth();
   const { completeFirstShare } = useCredits();
-  const isCreated = type === "created";
+  const isCreated = listType === "created";
   const showFirstShareHint = isCreated && searchParams.get("fromTask") === "firstShare";
   const title = isCreated ? "我的创作" : "我的收藏";
   const icon = isCreated ? <MusicIcon className="w-6 h-6" /> : <Heart className="w-6 h-6" />;
@@ -44,8 +74,9 @@ export function MyMusicList() {
     (visibility || "").toLowerCase() as FrontendMusic["visibility"];
 
   useEffect(() => {
-    if (musicListCache[cacheKey]) {
-      setMusicList(musicListCache[cacheKey] ?? []);
+    const scopedList = getScopedMusicList(cacheScope, listType);
+    if (scopedList.length > 0) {
+      setMusicList(scopedList);
       setIsLoading(false);
     } else {
       setMusicList([]);
@@ -66,7 +97,8 @@ export function MyMusicList() {
         if (!isMounted) {
           return;
         }
-        musicListCache[cacheKey] = adapted;
+        const nextScopeCache = getMyMusicListScopeCache(user?.id);
+        nextScopeCache[listType] = adapted;
         setMusicList(adapted);
       } catch (error) {
         console.error('Failed to fetch music list:', error);
@@ -81,7 +113,7 @@ export function MyMusicList() {
     return () => {
       isMounted = false;
     };
-  }, [cacheKey, isCreated, type]);
+  }, [listType, type, user?.id]);
 
   const handleResonance = async (id: string) => {
     const target = musicList.find((music) => music.id === id);
@@ -133,13 +165,15 @@ export function MyMusicList() {
           : prev.filter((music) => music.id !== id)
       );
       if (isCreated) {
-        musicListCache.created = (musicListCache.created ?? []).map((music) =>
+        const scopeCache = getMyMusicListScopeCache(user?.id);
+        scopeCache.created = (scopeCache.created ?? []).map((music) =>
           music.id === id
             ? { ...music, isFavorited: !music.isFavorited }
             : music
         );
       } else {
-        musicListCache.favorited = (musicListCache.favorited ?? []).filter(
+        const scopeCache = getMyMusicListScopeCache(user?.id);
+        scopeCache.favorited = (scopeCache.favorited ?? []).filter(
           (music) => music.id !== id,
         );
       }
@@ -154,8 +188,9 @@ export function MyMusicList() {
   ) => {
     setMusicList((prev) => {
       const resolved = typeof nextList === "function" ? nextList(prev) : nextList;
-      if (cacheKey === "created") {
-        musicListCache.created = resolved;
+      if (listType === "created") {
+        const scopeCache = getMyMusicListScopeCache(user?.id);
+        scopeCache.created = resolved;
       }
       return resolved;
     });
@@ -217,7 +252,13 @@ export function MyMusicList() {
       }
 
       if (shareLink) {
-        const copied = await copyToClipboard(shareLink);
+        const copied = await copyToClipboard(
+          buildMusicShareCopyText({
+            title: music.title,
+            description: music.description,
+            shareUrl: shareLink,
+          }),
+        );
         if (copied) {
           toast.success("分享链接已复制");
         } else {
@@ -334,14 +375,52 @@ export function MyMusicList() {
       }
     } catch (error) {
       if (type === "publish") {
+        if (isMusicAlreadyPublishedError(error)) {
+          let nextShareLink = music.shareLink
+            ? normalizeShareUrl(music.shareLink)
+            : undefined;
+          let nextShareToken = music.shareToken ?? extractShareToken(music.shareLink);
+
+          if (!nextShareLink) {
+            try {
+              const shareResult = await musicApi.createShareLink(musicId);
+              nextShareLink = normalizeShareUrl(shareResult.shareUrl);
+              nextShareToken = shareResult.shareToken;
+            } catch {
+              // Best effort only; public state should still be reflected locally.
+            }
+          }
+
+          updateCreatedCache((prev) =>
+            prev.map((item) =>
+              item.id === musicId
+                ? {
+                    ...item,
+                    visibility: "public",
+                    shareLink: nextShareLink,
+                    shareToken: nextShareToken,
+                  }
+                : item,
+            ),
+          );
+          toast.message("作品已在发现广场，已为你同步最新状态");
+          return;
+        }
+
         console.error("Failed to publish music:", error);
-        toast.error("发布失败，请稍后重试");
+        toast.error(
+          error instanceof Error ? `发布失败：${error.message}` : "发布失败，请稍后重试",
+        );
       } else if (type === "unshare") {
         console.error("Failed to unshare music:", error);
-        toast.error("取消分享失败，请稍后重试");
+        toast.error(
+          error instanceof Error ? `取消分享失败：${error.message}` : "取消分享失败，请稍后重试",
+        );
       } else {
         console.error("Failed to unpublish music:", error);
-        toast.error("取消公开失败，请稍后重试");
+        toast.error(
+          error instanceof Error ? `取消公开失败：${error.message}` : "取消公开失败，请稍后重试",
+        );
       }
     } finally {
       setPendingAction(null);
