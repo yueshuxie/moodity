@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { FrontendMusic, resolveMusicGradientStyle } from "../config/adapters";
+import { RecentResonator } from "../services/api";
 import { Sparkles } from "lucide-react";
 import QRCode from "qrcode";
 import { UserAvatar } from "./UserAvatar";
-import { getCurrentPageUrl, normalizeShareUrl } from "../services/share";
+import { normalizeShareUrl, buildPublicUrl } from "../services/share";
 
 interface ShareCardProps {
   music: FrontendMusic;
+  resonators?: RecentResonator[];
   onReady?: (element: HTMLDivElement) => void;
 }
 
-export function ShareCard({ music, onReady }: ShareCardProps) {
+export function ShareCard({ music, resonators, onReady }: ShareCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [qrCodeUrl, setQrCodeUrl] = useState<string>("");
   const backgroundStyle = resolveMusicGradientStyle({
@@ -22,12 +24,15 @@ export function ShareCard({ music, onReady }: ShareCardProps) {
 
   // 生成二维码
   useEffect(() => {
+    let cancelled = false;
     const generateQR = async () => {
       try {
+        // 优先使用 shareLink，否则用音乐详情页地址
         const url = music.shareLink
           ? normalizeShareUrl(music.shareLink)
-          : getCurrentPageUrl();
-        if (!url) {
+          : buildPublicUrl(`/music/${music.id}`);
+
+        if (!url || cancelled) {
           return;
         }
         const qr = await QRCode.toDataURL(url, {
@@ -35,65 +40,69 @@ export function ShareCard({ music, onReady }: ShareCardProps) {
           margin: 1,
           color: {
             dark: "#000000",
-            light: "#FFFFFF",  // 改用纯白色十六进制
+            light: "#FFFFFF",
           },
         });
-        setQrCodeUrl(qr);
+        if (!cancelled) {
+          setQrCodeUrl(qr);
+        }
       } catch (err) {
         console.error("Failed to generate QR code:", err);
       }
     };
 
     generateQR();
+    return () => { cancelled = true; };
   }, [music.id, music.shareLink]);
 
   // 通知父组件卡片已准备好
   useEffect(() => {
     if (cardRef.current && qrCodeUrl && onReady) {
-      // 等待二维码图片加载完成
       setTimeout(() => {
         onReady(cardRef.current!);
       }, 100);
     }
   }, [qrCodeUrl, onReady]);
 
-  // 粒子装饰
-  const ParticleDecoration = () => {
-    const particles = Array.from({ length: 20 }, (_, i) => ({
+  // 粒子装饰 - 基于 music.id 固定位置，确保预览和截图一致
+  const particles = useMemo(() => {
+    let seed = 0;
+    for (let i = 0; i < music.id.length; i++) {
+      seed = ((seed << 5) - seed + music.id.charCodeAt(i)) | 0;
+    }
+    const seededRandom = () => {
+      seed = (seed * 16807 + 0) % 2147483647;
+      return (seed & 0x7fffffff) / 0x7fffffff;
+    };
+    return Array.from({ length: 20 }, (_, i) => ({
       id: i,
-      size: Math.random() * 4 + 2,
-      x: Math.random() * 100,
-      y: Math.random() * 100,
-      opacity: Math.random() * 0.3 + 0.1,
+      size: seededRandom() * 4 + 2,
+      x: seededRandom() * 100,
+      y: seededRandom() * 100,
+      opacity: seededRandom() * 0.3 + 0.1,
     }));
+  }, [music.id]);
 
-    return (
-      <div className="absolute inset-0 overflow-hidden">
-        {particles.map((p) => (
-          <div
-            key={p.id}
-            className="absolute rounded-full bg-white"
-            style={{
-              width: `${p.size}px`,
-              height: `${p.size}px`,
-              left: `${p.x}%`,
-              top: `${p.y}%`,
-              opacity: p.opacity,
-            }}
-          />
-        ))}
-      </div>
-    );
-  };
+  const ParticleDecoration = () => (
+    <div className="absolute inset-0 overflow-hidden">
+      {particles.map((p) => (
+        <div
+          key={p.id}
+          className="absolute rounded-full bg-white"
+          style={{
+            width: `${p.size}px`,
+            height: `${p.size}px`,
+            left: `${p.x}%`,
+            top: `${p.y}%`,
+            opacity: p.opacity,
+          }}
+        />
+      ))}
+    </div>
+  );
 
-  // 生成模拟的共鸣用户头像（5个叠加）
-  const resonanceAvatars = [
-    "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=80&h=80&fit=crop",
-    "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=80&h=80&fit=crop",
-    "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=80&h=80&fit=crop",
-    "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=80&h=80&fit=crop",
-    "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=80&h=80&fit=crop",
-  ];
+  // 取最多 5 个真实共鸣用户
+  const displayResonators = resonators?.slice(0, 5) ?? [];
 
   return (
     <div
@@ -108,7 +117,12 @@ export function ShareCard({ music, onReady }: ShareCardProps) {
       <ParticleDecoration />
 
       {/* 顶部光效 */}
-      <div className="absolute top-0 left-0 right-0 h-1/3 bg-gradient-to-b from-white/20 to-transparent" />
+      <div
+        className="absolute top-0 left-0 right-0 h-1/3"
+        style={{
+          backgroundImage: "linear-gradient(to bottom, rgba(255, 255, 255, 0.2), transparent)",
+        }}
+      />
 
       {/* 主内容容器 */}
       <div className="relative z-10 h-full flex flex-col p-16">
@@ -131,27 +145,32 @@ export function ShareCard({ music, onReady }: ShareCardProps) {
 
           {/* 右上角：共鸣人数和头像叠加 */}
           <div className="flex flex-col items-end gap-2">
-            {/* 头像叠加 */}
-            <div className="flex items-center">
-              {resonanceAvatars.map((avatar, index) => (
-                <img
-                  key={index}
-                  src={avatar}
-                  alt={`共鸣用户${index + 1}`}
-                  className="w-12 h-12 rounded-full border-2 border-white/80"
-                  style={{
-                    marginLeft: index === 0 ? '0' : '-8px',
-                    zIndex: 5 - index,
-                  }}
-                />
-              ))}
-            </div>
             {/* 共鸣文字 */}
-            <div className="px-5 py-2 bg-white/25 backdrop-blur-xl rounded-full">
-              <p className="text-white text-lg font-medium">
-                {music.resonanceCount}人有同样的心情
-              </p>
-            </div>
+            {music.resonanceCount > 0 && (
+              <div className="px-5 py-2 bg-white/25 backdrop-blur-xl rounded-full">
+                <p className="text-white text-lg font-medium">
+                  {music.resonanceCount}人有同样的心情
+                </p>
+              </div>
+            )}
+            {/* 头像叠加 */}
+            {displayResonators.length > 0 && (
+              <div className="flex items-center">
+                {displayResonators.map((resonator, index) => (
+                  <div
+                    key={resonator.id}
+                    style={{ marginLeft: index === 0 ? '0' : '-8px', zIndex: 5 - index }}
+                  >
+                    <UserAvatar
+                      src={resonator.avatar}
+                      name={resonator.name}
+                      className="w-12 h-12 border-2 border-white/80"
+                      fallbackClassName="bg-white/30 text-white text-sm"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -225,11 +244,22 @@ export function ShareCard({ music, onReady }: ShareCardProps) {
         </div>
 
         {/* 底部装饰线 */}
-        <div className="absolute bottom-0 left-0 right-0 h-2 bg-gradient-to-r from-white/0 via-white/30 to-white/0" />
+        <div
+          className="absolute bottom-0 left-0 right-0 h-2"
+          style={{
+            backgroundImage:
+              "linear-gradient(to right, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0))",
+          }}
+        />
       </div>
 
       {/* 底部光效 */}
-      <div className="absolute bottom-0 left-0 right-0 h-1/3 bg-gradient-to-t from-black/20 to-transparent pointer-events-none" />
+      <div
+        className="absolute bottom-0 left-0 right-0 h-1/3 pointer-events-none"
+        style={{
+          backgroundImage: "linear-gradient(to top, rgba(0, 0, 0, 0.2), transparent)",
+        }}
+      />
     </div>
   );
 }

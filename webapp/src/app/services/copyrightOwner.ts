@@ -1,4 +1,5 @@
 import { keccak256, stringToHex } from "viem";
+import { getAccessToken } from "./api";
 
 export const COPYRIGHT_OWNER_SCHEMA_VERSION = "app_cn_copyright_owner_v1";
 const COPYRIGHT_OWNER_STORAGE_KEY = "gm_copyright_owner_profile_v1";
@@ -15,6 +16,69 @@ export interface StoredCopyrightOwnerProfile extends CopyrightOwnerFormData {
   schemaVersion: string;
   identityHash: string;
   updatedAt: string;
+}
+
+function base64UrlDecode(raw: string): string | null {
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    const normalized = raw.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+    return atob(padded);
+  } catch {
+    return null;
+  }
+}
+
+function getCopyrightOwnerScope(): string {
+  const token = getAccessToken();
+  if (!token) {
+    return "guest";
+  }
+
+  const parts = token.split(".");
+  if (parts.length < 2) {
+    return "guest";
+  }
+
+  const payloadRaw = base64UrlDecode(parts[1]);
+  if (!payloadRaw) {
+    return "guest";
+  }
+
+  try {
+    const payload = JSON.parse(payloadRaw) as {
+      sub?: string;
+      userId?: string;
+      id?: string;
+      uid?: string;
+      email?: string;
+    };
+    const rawScope =
+      payload.sub ||
+      payload.userId ||
+      payload.id ||
+      payload.uid ||
+      payload.email ||
+      "guest";
+    return rawScope.trim().replace(/[^a-zA-Z0-9_.-]/g, "_") || "guest";
+  } catch {
+    return "guest";
+  }
+}
+
+function getProfileStorageKey(): string {
+  return `${COPYRIGHT_OWNER_STORAGE_KEY}_${getCopyrightOwnerScope()}`;
+}
+
+function getDraftStorageKey(): string {
+  return `${COPYRIGHT_OWNER_DRAFT_KEY}_${getCopyrightOwnerScope()}`;
+}
+
+function getActivatedStorageKey(): string {
+  return `${COPYRIGHT_OWNER_ACTIVATED_KEY}_${getCopyrightOwnerScope()}`;
 }
 
 function normalizeValue(value: string) {
@@ -62,12 +126,12 @@ export async function saveCopyrightOwnerProfile(
     updatedAt: new Date().toISOString(),
   };
 
-  localStorage.setItem(COPYRIGHT_OWNER_STORAGE_KEY, JSON.stringify(payload));
+  localStorage.setItem(getProfileStorageKey(), JSON.stringify(payload));
   return payload;
 }
 
 export function loadCopyrightOwnerProfile(): StoredCopyrightOwnerProfile | null {
-  const raw = localStorage.getItem(COPYRIGHT_OWNER_STORAGE_KEY);
+  const raw = localStorage.getItem(getProfileStorageKey());
   if (!raw) {
     return null;
   }
@@ -85,7 +149,7 @@ export function loadCopyrightOwnerProfile(): StoredCopyrightOwnerProfile | null 
 
 export function saveCopyrightOwnerDraft(data: CopyrightOwnerFormData) {
   localStorage.setItem(
-    COPYRIGHT_OWNER_DRAFT_KEY,
+    getDraftStorageKey(),
     JSON.stringify({
       ownerName: data.ownerName,
       idNumber: data.idNumber,
@@ -95,7 +159,7 @@ export function saveCopyrightOwnerDraft(data: CopyrightOwnerFormData) {
 }
 
 export function loadCopyrightOwnerDraft(): CopyrightOwnerFormData | null {
-  const raw = localStorage.getItem(COPYRIGHT_OWNER_DRAFT_KEY);
+  const raw = localStorage.getItem(getDraftStorageKey());
   if (!raw) {
     return null;
   }
@@ -113,13 +177,13 @@ export function loadCopyrightOwnerDraft(): CopyrightOwnerFormData | null {
 }
 
 export function clearCopyrightOwnerDraft() {
-  localStorage.removeItem(COPYRIGHT_OWNER_DRAFT_KEY);
+  localStorage.removeItem(getDraftStorageKey());
 }
 
 export function hasActivatedCopyrightOwnerProfile() {
-  return localStorage.getItem(COPYRIGHT_OWNER_ACTIVATED_KEY) === "1";
+  return localStorage.getItem(getActivatedStorageKey()) === "1";
 }
 
 export function markCopyrightOwnerProfileActivated() {
-  localStorage.setItem(COPYRIGHT_OWNER_ACTIVATED_KEY, "1");
+  localStorage.setItem(getActivatedStorageKey(), "1");
 }

@@ -71,9 +71,26 @@ export function extractShareToken(shareUrl?: string | null): string | null {
       return queryToken;
     }
 
-    const routeMatch = parsed.pathname.match(/^\/share\/([^/]+)$/);
+    const routeMatch = parsed.pathname.match(/^\/(?:share|s)\/([^/]+)$/);
     return routeMatch?.[1] ?? null;
   } catch {
     return null;
   }
+}
+
+interface MusicShareCopyPayload {
+  title?: string | null;
+  description?: string | null;
+  shareUrl: string;
+}
+
+export function buildMusicShareCopyText({
+  title,
+  description,
+  shareUrl,
+}: MusicShareCopyPayload): string {
+  const safeTitle = (title || "我的心情之歌").trim();
+  const safeDescription = (description || "把这一刻的心情唱给你听").trim();
+
+  return `🎵 ${safeTitle}\n💭 "${safeDescription}"\n\n听听我的心情～\n${shareUrl}`;
 }

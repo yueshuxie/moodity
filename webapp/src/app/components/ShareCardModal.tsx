@@ -2,30 +2,39 @@ import { motion, AnimatePresence } from "motion/react";
 import { X, Download, Share2, Loader2 } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { FrontendMusic } from "../config/adapters";
+import { RecentResonator } from "../services/api";
 import { ShareCard } from "./ShareCard";
-import html2canvas from "html2canvas";
+import { toPng } from "html-to-image";
 import { toast } from "sonner";
+import { replaceImagesWithDataUrls, restoreImages, precacheImage } from "../services/imageCache";
 
 interface ShareCardModalProps {
   isOpen: boolean;
   onClose: () => void;
   music: FrontendMusic;
+  resonators?: RecentResonator[];
 }
 
-export function ShareCardModal({ isOpen, onClose, music }: ShareCardModalProps) {
+export function ShareCardModal({ isOpen, onClose, music, resonators }: ShareCardModalProps) {
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const downloadLinkRef = useRef<HTMLAnchorElement>(null);
 
-  // 重置状态
+  // 重置状态 & 预缓存头像
   useEffect(() => {
     if (isOpen) {
       setGeneratedImage(null);
       setProgress(0);
+
+      // 预加载头像图片到缓存
+      if (music.authorAvatar) precacheImage(music.authorAvatar);
+      resonators?.forEach((r) => {
+        if (r.avatar) precacheImage(r.avatar);
+      });
     }
-  }, [isOpen]);
+  }, [isOpen, music.authorAvatar, resonators]);
 
   // 生成海报
   const generatePoster = async () => {
@@ -35,26 +44,26 @@ export function ShareCardModal({ isOpen, onClose, music }: ShareCardModalProps) 
     setProgress(10);
 
     try {
-      // 模拟进度
       const progressInterval = setInterval(() => {
         setProgress((prev) => Math.min(prev + 10, 90));
       }, 200);
 
-      // 生成图片
-      const canvas = await html2canvas(cardRef.current, {
-        scale: 2, // 高清图片
-        useCORS: true,
-        allowTaint: true,
-        backgroundColor: null,
-        logging: false,
-        imageTimeout: 0,
+      // 先将外部图片通过代理转为 data URL（使用缓存）
+      const imageEntries = await replaceImagesWithDataUrls(cardRef.current);
+
+      // 等待浏览器完成 data URL 解码
+      await new Promise((r) => setTimeout(r, 200));
+
+      const image = await toPng(cardRef.current, {
+        pixelRatio: 2,
       });
+
+      // 还原原始 src
+      restoreImages(imageEntries);
 
       clearInterval(progressInterval);
       setProgress(100);
 
-      // 转换为图片URL
-      const image = canvas.toDataURL("image/png", 1.0);
       setGeneratedImage(image);
     } catch (err) {
       console.error("Failed to generate poster:", err);
@@ -71,7 +80,8 @@ export function ShareCardModal({ isOpen, onClose, music }: ShareCardModalProps) 
     const link = downloadLinkRef.current;
     if (link) {
       link.href = generatedImage;
-      link.download = `情绪音乐-${music.title}-${Date.now()}.png`;
+      const safeName = music.title.replace(/[<>:"/\\|?*\s]/g, "_").slice(0, 50);
+      link.download = `emotion-music-${safeName}-${Date.now()}.png`;
       link.click();
     }
   };
@@ -81,10 +91,10 @@ export function ShareCardModal({ isOpen, onClose, music }: ShareCardModalProps) 
     if (!generatedImage) return;
 
     try {
-      // 将base64转换为Blob
       const response = await fetch(generatedImage);
       const blob = await response.blob();
-      const file = new File([blob], `${music.title}.png`, { type: "image/png" });
+      const safeName = music.title.replace(/[<>:"/\\|?*\s]/g, "_").slice(0, 50);
+      const file = new File([blob], `emotion-music-${safeName}.png`, { type: "image/png" });
 
       if (navigator.share && navigator.canShare({ files: [file] })) {
         await navigator.share({
@@ -93,7 +103,6 @@ export function ShareCardModal({ isOpen, onClose, music }: ShareCardModalProps) 
           files: [file],
         });
       } else {
-        // 降级：直接下载
         downloadPoster();
         toast.success("已保存图片，请手动分享");
       }
@@ -114,28 +123,29 @@ export function ShareCardModal({ isOpen, onClose, music }: ShareCardModalProps) 
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={onClose}
+            onClick={(e) => { e.stopPropagation(); onClose(); }}
             className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50"
           />
 
-          {/* Modal */}
+          {/* Modal - 底部留出 TAB 栏空间 */}
           <motion.div
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.9 }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
-            className="fixed inset-4 md:inset-8 bg-gradient-to-br from-gray-900 to-gray-800 rounded-3xl z-50 shadow-2xl flex flex-col"
+            className="fixed inset-x-0 top-0 bottom-16 sm:inset-4 sm:bottom-20 md:inset-8 md:bottom-24 bg-gradient-to-br from-gray-900 to-gray-800 sm:rounded-3xl z-50 shadow-2xl flex flex-col"
+            onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex items-center justify-between p-6 border-b border-white/10 flex-shrink-0">
+            <div className="flex items-center justify-between p-4 sm:p-6 border-b border-white/10 flex-shrink-0">
               <div>
-                <h3 className="text-xl font-semibold text-white">分享卡片</h3>
-                <p className="text-sm text-gray-400 mt-1">
+                <h3 className="text-lg sm:text-xl font-semibold text-white">分享卡片</h3>
+                <p className="text-xs sm:text-sm text-gray-400 mt-1">
                   生成精美海报，分享你的心情
                 </p>
               </div>
               <button
-                onClick={onClose}
+                onClick={(e) => { e.stopPropagation(); onClose(); }}
                 className="w-10 h-10 bg-white/10 rounded-full flex items-center justify-center hover:bg-white/20 transition-colors"
               >
                 <X className="w-6 h-6 text-white" />
@@ -143,25 +153,35 @@ export function ShareCardModal({ isOpen, onClose, music }: ShareCardModalProps) 
             </div>
 
             {/* Content - 可滚动区域 */}
-            <div className="flex-1 overflow-auto p-6 flex items-center justify-center">
+            <div className="flex-1 overflow-auto p-4 sm:p-6 flex items-center justify-center">
               <div className="relative">
-                {/* 预览卡片（隐藏用于生成） */}
-                <div
-                  className={`${
-                    generatedImage ? "hidden" : "block"
-                  } transform scale-[0.35] origin-center`}
-                  style={{
-                    width: "750px",
-                    height: "1334px",
-                  }}
-                >
-                  <ShareCard
-                    music={music}
-                    onReady={(element) => {
-                      cardRef.current = element;
+                {/* 预览卡片（溢出裁剪，保持清晰可读） */}
+                {!generatedImage && (
+                  <div
+                    className="overflow-hidden rounded-2xl shadow-xl border border-white/10"
+                    style={{
+                      width: "280px",
+                      height: `${Math.round(280 * 1334 / 750)}px`,
                     }}
-                  />
-                </div>
+                  >
+                    <div
+                      style={{
+                        width: "750px",
+                        height: "1334px",
+                        transform: `scale(${280 / 750})`,
+                        transformOrigin: "top left",
+                      }}
+                    >
+                      <ShareCard
+                        music={music}
+                        resonators={resonators}
+                        onReady={(element) => {
+                          cardRef.current = element;
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {/* 生成的图片预览 */}
                 {generatedImage && (
@@ -200,12 +220,12 @@ export function ShareCardModal({ isOpen, onClose, music }: ShareCardModalProps) 
             </div>
 
             {/* Actions - 固定在底部 */}
-            <div className="p-6 border-t border-white/10 bg-black/20 flex-shrink-0">
+            <div className="p-4 sm:p-6 border-t border-white/10 bg-black/20 flex-shrink-0">
               {!generatedImage ? (
                 <button
                   onClick={generatePoster}
                   disabled={isGenerating}
-                  className="w-full py-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:from-gray-600 disabled:to-gray-600 text-white rounded-xl font-medium text-lg transition-all shadow-lg disabled:cursor-not-allowed flex items-center justify-center gap-3"
+                  className="w-full py-3 sm:py-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:from-gray-600 disabled:to-gray-600 text-white rounded-xl font-medium text-lg transition-all shadow-lg disabled:cursor-not-allowed flex items-center justify-center gap-3"
                 >
                   {isGenerating ? (
                     <>
@@ -220,17 +240,17 @@ export function ShareCardModal({ isOpen, onClose, music }: ShareCardModalProps) 
                   )}
                 </button>
               ) : (
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-2 gap-3 sm:gap-4">
                   <button
                     onClick={downloadPoster}
-                    className="py-4 bg-white/10 hover:bg-white/20 text-white rounded-xl font-medium text-lg transition-all flex items-center justify-center gap-2"
+                    className="py-3 sm:py-4 bg-white/10 hover:bg-white/20 text-white rounded-xl font-medium text-lg transition-all flex items-center justify-center gap-2"
                   >
                     <Download className="w-5 h-5" />
                     保存图片
                   </button>
                   <button
                     onClick={sharePoster}
-                    className="py-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-xl font-medium text-lg transition-all shadow-lg flex items-center justify-center gap-2"
+                    className="py-3 sm:py-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-xl font-medium text-lg transition-all shadow-lg flex items-center justify-center gap-2"
                   >
                     <Share2 className="w-5 h-5" />
                     分享

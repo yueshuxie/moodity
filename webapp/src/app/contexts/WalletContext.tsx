@@ -3,6 +3,8 @@ import { Account } from 'viem';
 import {
   detectPluginWalletAvailability,
   getPluginWalletName,
+  listPluginWalletOptions,
+  PluginWalletOption,
   isWalletConnectConfigured as isWalletConnectConfiguredInService,
   getWalletConnectFriendlyError,
   requestPluginWalletAccounts,
@@ -32,15 +34,23 @@ export interface WalletState {
   isBound: boolean;
   isLoading: boolean;
   providerName: string | null;
+  providerId: string | null;
 }
+
+export type ClaimSigningStatus =
+  | 'preparing_challenge'
+  | 'awaiting_wallet_signature'
+  | 'signing_locally'
+  | 'signature_collected';
 
 interface WalletContextType {
   wallet: WalletState;
   isWalletAvailable: boolean;
+  pluginWalletOptions: PluginWalletOption[];
   isWalletConnectConfigured: boolean;
   walletConnectUri: string | null;
   walletConnectError: string | null;
-  connectPluginWallet: () => Promise<{ ok: true } | { ok: false; error: string }>;
+  connectPluginWallet: (providerId?: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   connectEmbeddedWallet: () => Promise<boolean>;
   connectWalletConnect: () => Promise<{ ok: true } | { ok: false; error: string }>;
   cancelWalletConnect: () => Promise<void>;
@@ -52,6 +62,7 @@ interface WalletContextType {
     musicId: string,
     puid?: string,
     schemaVersion?: string,
+    onStatusChange?: (status: ClaimSigningStatus) => void,
   ) => Promise<{
     signature: string;
     challengeId: string;
@@ -71,8 +82,9 @@ interface WalletContextType {
 const WalletContext = createContext<WalletContextType | undefined>(undefined);
 
 export function WalletProvider({ children }: { children: ReactNode }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const [isWalletAvailable, setIsWalletAvailable] = useState(false);
+  const [pluginWalletOptions, setPluginWalletOptions] = useState<PluginWalletOption[]>([]);
   const [wallet, setWallet] = useState<WalletState>({
     address: null,
     account: null,
@@ -80,6 +92,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     isBound: false,
     isLoading: false,
     providerName: null,
+    providerId: null,
   });
   const [walletConnectUri, setWalletConnectUri] = useState<string | null>(null);
   const [walletConnectError, setWalletConnectError] = useState<string | null>(null);
@@ -90,12 +103,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
 
     const refreshPluginWalletAvailability = async () => {
+      const options = listPluginWalletOptions();
       const available = await detectPluginWalletAvailability();
       if (cancelled) return;
 
-      setIsWalletAvailable(available);
+      setPluginWalletOptions(options);
+      setIsWalletAvailable(available && options.length > 0);
 
-      if (!available) {
+      if (!available || options.length === 0) {
         setWallet((prev) => {
           if (prev.source !== 'plugin') {
             return prev;
@@ -109,6 +124,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
             isBound: false,
             isLoading: false,
             providerName: null,
+            providerId: null,
           };
         });
       }
@@ -143,24 +159,30 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         isBound: false,
         isLoading: false,
         providerName: null,
+        providerId: null,
       });
     }
   }, [isAuthenticated]);
 
   // Connect plugin wallet (MetaMask, etc.)
-  const connectPluginWallet = useCallback(async (): Promise<{ ok: true } | { ok: false; error: string }> => {
+  const connectPluginWallet = useCallback(async (providerId?: string): Promise<{ ok: true } | { ok: false; error: string }> => {
+    const options = listPluginWalletOptions();
     const available = await detectPluginWalletAvailability();
-    setIsWalletAvailable(available);
+    setPluginWalletOptions(options);
+    setIsWalletAvailable(available && options.length > 0);
 
-    if (!available) {
+    if (!available || options.length === 0) {
       return { ok: false, error: '当前环境未检测到钱包 App' };
     }
 
-    const providerName = getPluginWalletName();
-    setWallet(prev => ({ ...prev, isLoading: true, providerName }));
+    const selectedOption =
+      options.find((option) => option.id === providerId) || options[0];
+    const providerName = selectedOption?.name || getPluginWalletName(providerId);
+    const selectedProviderId = selectedOption?.id || providerId || null;
+    setWallet(prev => ({ ...prev, isLoading: true, providerName, providerId: selectedProviderId }));
 
     try {
-      const accounts = await requestPluginWalletAccounts();
+      const accounts = await requestPluginWalletAccounts(selectedProviderId || undefined);
       if (accounts.length === 0) {
         setWallet(prev => ({ ...prev, isLoading: false }));
         return { ok: false, error: '钱包未返回可用地址，请完成授权后重试' };
@@ -175,6 +197,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         isBound: true,
         isLoading: false,
         providerName,
+        providerId: selectedProviderId,
       });
       setIsWalletAvailable(true);
 
@@ -182,16 +205,16 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       const message = error instanceof Error ? error.message : '钱包连接失败，请重试';
       console.error('Failed to connect plugin wallet:', error);
-      setWallet(prev => ({ ...prev, isLoading: false, providerName }));
+      setWallet(prev => ({ ...prev, isLoading: false, providerName, providerId: selectedProviderId }));
       return { ok: false, error: message };
     }
-  }, [isWalletAvailable]);
+  }, []);
 
   const connectEmbeddedWallet = useCallback(async (): Promise<boolean> => {
     setWallet(prev => ({ ...prev, isLoading: true }));
 
     try {
-      const embeddedWallet = await initializeEmbeddedWallet();
+      const embeddedWallet = await initializeEmbeddedWallet(user?.id);
       setWallet({
         address: embeddedWallet.address,
         account: embeddedWallet.account,
@@ -199,6 +222,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         isBound: true,
         isLoading: false,
         providerName: '内置钱包',
+        providerId: null,
       });
       return true;
     } catch (error) {
@@ -206,7 +230,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       setWallet(prev => ({ ...prev, isLoading: false }));
       return false;
     }
-  }, []);
+  }, [user?.id]);
 
   const connectWalletConnect = useCallback(async (): Promise<{ ok: true } | { ok: false; error: string }> => {
     if (!isWalletConnectConfigured) {
@@ -234,6 +258,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         isBound: true,
         isLoading: false,
         providerName,
+        providerId: null,
       });
       setWalletConnectUri(null);
       return { ok: true };
@@ -258,15 +283,16 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       source: prev.source === 'walletconnect' ? null : prev.source,
       isBound: prev.source === 'walletconnect' ? false : prev.isBound,
       providerName: prev.source === 'walletconnect' ? null : prev.providerName,
+      providerId: prev.source === 'walletconnect' ? null : prev.providerId,
     }));
-  }, []);
+  }, [user?.id]);
 
   // Unlock generated wallet (from local cache or server vault)
   const unlockWallet = useCallback(async (password: string): Promise<boolean> => {
     setWallet(prev => ({ ...prev, isLoading: true }));
 
     try {
-      const walletInfo = await loadWalletFromCache(password);
+      const walletInfo = await loadWalletFromCache(password, user?.id);
 
       if (walletInfo) {
         setWallet({
@@ -276,12 +302,13 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           isBound: true,
           isLoading: false,
           providerName: '内置钱包',
+          providerId: null,
         });
         return true;
       }
 
       // Try to initialize from server vault
-      const initialized = await initializeWallet(password, false);
+      const initialized = await initializeWallet(password, false, user?.id);
       if (initialized) {
         setWallet({
           address: initialized.address,
@@ -290,6 +317,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           isBound: true,
           isLoading: false,
           providerName: '内置钱包',
+          providerId: null,
         });
         return true;
       }
@@ -301,12 +329,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       setWallet(prev => ({ ...prev, isLoading: false }));
       return false;
     }
-  }, []);
+  }, [user?.id]);
 
   // Disconnect wallet
   const disconnectWallet = useCallback(() => {
-    clearWalletCache();
-    clearEmbeddedWalletCache();
+    clearWalletCache(user?.id);
+    clearEmbeddedWalletCache(user?.id);
     void disconnectWalletConnectSession();
     setWalletConnectUri(null);
     setWalletConnectError(null);
@@ -317,16 +345,17 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       isBound: false,
       isLoading: false,
       providerName: null,
+      providerId: null,
     });
-  }, []);
+  }, [user?.id]);
 
   // Re-encrypt wallet with new password
   const reencryptWithNewPassword = useCallback(async (
     oldPassword: string,
     newPassword: string
   ): Promise<boolean> => {
-    return await reencryptWallet(oldPassword, newPassword);
-  }, []);
+    return await reencryptWallet(oldPassword, newPassword, user?.id);
+  }, [user?.id]);
 
   // Sign typed data
   const signTypedData = useCallback(async (challenge: EIP712Challenge): Promise<string> => {
@@ -336,7 +365,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
     if (wallet.source === 'plugin') {
       // Use plugin wallet
-      return await signWithPluginWallet(wallet.address, challenge);
+      return await signWithPluginWallet(wallet.address, challenge, wallet.providerId || undefined);
     }
 
     if (wallet.source === 'walletconnect') {
@@ -359,6 +388,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     musicId: string,
     puid?: string,
     schemaVersion?: string,
+    onStatusChange?: (status: ClaimSigningStatus) => void,
   ): Promise<{
     signature: string;
     challengeId: string;
@@ -367,13 +397,20 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     providerName: string;
   }> => {
     if (!wallet.address) throw new Error('No wallet connected');
+    onStatusChange?.('preparing_challenge');
     const challenge = await api.copyright.prepareCopyrightClaim(
       musicId,
       wallet.address,
       puid,
       schemaVersion,
     );
+    onStatusChange?.(
+      wallet.source === 'plugin' || wallet.source === 'walletconnect'
+        ? 'awaiting_wallet_signature'
+        : 'signing_locally',
+    );
     const signature = await signTypedData(challenge);
+    onStatusChange?.('signature_collected');
     return {
       signature,
       challengeId: challenge.challengeId,
@@ -431,6 +468,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     <WalletContext.Provider value={{
       wallet,
       isWalletAvailable,
+      pluginWalletOptions,
       isWalletConnectConfigured,
       walletConnectUri,
       walletConnectError,

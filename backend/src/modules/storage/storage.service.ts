@@ -129,6 +129,55 @@ export class StorageService {
     );
   }
 
+  async generateDownloadSignedUrl(
+    key: string,
+    filename: string,
+    expiresIn: number = 3600,
+  ): Promise<string> {
+    if (!key) {
+      throw new BadRequestException('Storage key is required');
+    }
+
+    if (this.provider === 'mock') {
+      return this.buildObjectUrl(key);
+    }
+
+    const safeFilename = this.buildDownloadFilename(filename);
+
+    return getAwsSignedUrl(
+      this.getS3Client(),
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        ResponseContentDisposition: this.buildContentDisposition(safeFilename),
+      }),
+      { expiresIn },
+    );
+  }
+
+  async getDownloadUrl(
+    key: string | undefined,
+    url: string | undefined,
+    filename: string,
+    expiresIn: number = 3600,
+  ): Promise<string> {
+    const resolvedKey = key || this.extractStorageKey(url);
+
+    if (!resolvedKey) {
+      if (!url) {
+        throw new BadRequestException('url 或 key 不能为空');
+      }
+
+      return url;
+    }
+
+    if (this.provider === 'mock') {
+      return this.buildObjectUrl(resolvedKey);
+    }
+
+    return this.generateDownloadSignedUrl(resolvedKey, filename, expiresIn);
+  }
+
   async getReadableUrl(
     key?: string,
     url?: string,
@@ -198,6 +247,43 @@ export class StorageService {
       cdnUrl,
       expiresAt,
     };
+  }
+
+  async getFileBuffer(
+    key?: string,
+    url?: string,
+  ): Promise<{ buffer: Buffer; contentType: string } | null> {
+    const resolvedKey = key || this.extractStorageKey(url);
+
+    if (!resolvedKey) {
+      return null;
+    }
+
+    if (this.provider === 'mock') {
+      return null;
+    }
+
+    try {
+      const result = await this.getS3Client().send(
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: resolvedKey,
+        }),
+      );
+
+      const body = result.Body;
+      if (!body) {
+        return null;
+      }
+
+      const buffer = Buffer.from(await body.transformToByteArray());
+      const contentType = result.ContentType || 'application/octet-stream';
+
+      return { buffer, contentType };
+    } catch (error) {
+      this.logger.warn(`Failed to get file buffer for key ${resolvedKey}: ${error}`);
+      return null;
+    }
   }
 
   async deleteFile(key: string): Promise<void> {
@@ -316,6 +402,21 @@ export class StorageService {
     const normalizedBase = baseUrl.replace(/\/+$/, '');
     const normalizedKey = key.replace(/^\/+/, '');
     return `${normalizedBase}/${normalizedKey}`;
+  }
+
+  private buildDownloadFilename(filename: string): string {
+    const normalized = filename
+      .replace(/[<>:"/\\|?*\u0000-\u001F]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    return normalized || 'moodity-music.mp3';
+  }
+
+  private buildContentDisposition(filename: string): string {
+    const asciiFallback = filename.replace(/[^\x20-\x7E]/g, '_');
+    const encoded = encodeURIComponent(filename);
+    return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
   }
 
   private generateStorageKey(prefix: string, originalFilename: string): string {

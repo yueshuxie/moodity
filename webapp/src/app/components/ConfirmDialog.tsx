@@ -18,6 +18,7 @@ interface ConfirmDialogProps {
   cancelLabel?: string;
   confirmVariant?: "default" | "destructive";
   isLoading?: boolean;
+  onCancel?: () => void;
   onConfirm: () => void | Promise<void>;
 }
 
@@ -30,6 +31,7 @@ export function ConfirmDialog({
   cancelLabel = "取消",
   confirmVariant = "default",
   isLoading = false,
+  onCancel,
   onConfirm,
 }: ConfirmDialogProps) {
   return (
@@ -48,6 +50,9 @@ export function ConfirmDialog({
         <AlertDialogFooter className="mt-2 gap-3 sm:justify-end">
           <AlertDialogCancel
             disabled={isLoading}
+            onClick={() => {
+              onCancel?.();
+            }}
             className="h-11 rounded-2xl border-slate-200 text-slate-700"
           >
             {cancelLabel}

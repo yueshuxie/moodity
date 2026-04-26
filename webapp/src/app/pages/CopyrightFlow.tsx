@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { useParams, useNavigate, useLocation } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import QRCode from "qrcode";
@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { Waveform } from "../components/Waveform";
 import { musicApi, copyrightApi } from "../services/api";
-import { useWallet } from "../contexts/WalletContext";
+import { useWallet, type ClaimSigningStatus } from "../contexts/WalletContext";
 import { toast } from "sonner";
 import { useAuth } from "../contexts/AuthContext";
 import {
@@ -41,6 +41,14 @@ import {
   getCopyrightFlowCache,
   setCopyrightFlowCache,
 } from "../services/copyrightViewCache";
+import { getPluginWalletName } from "../services/wallet";
+import {
+  sanitizeSingleLineInput,
+  FORM_LIMITS,
+  validateCopyrightIdNumber,
+  validateCopyrightOwnerName,
+  validateCopyrightRegion,
+} from "../services/formValidation";
 
 type Step =
   | "loading"
@@ -55,16 +63,57 @@ type Step =
 
 type SigningMethod = "plugin" | "embedded" | "walletconnect" | null;
 
+interface SigningProgressState {
+  title: string;
+  description: string;
+}
+
+const DEFAULT_EMBEDDED_SIGNING_COUNTDOWN_SECONDS = 6;
+
+function formatSeconds(seconds?: number | null) {
+  if (!seconds || seconds <= 0) return "--";
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = seconds % 60;
+  return `${minutes}:${remainingSeconds.toString().padStart(2, "0")}`;
+}
+
+function formatBytes(size?: number | null) {
+  if (!size || size <= 0) return "--";
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function extractMusicFileSize(value: unknown): number | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  const candidates = [
+    record.fileSize,
+    record.audioFileSize,
+    record.sizeBytes,
+    record.audioSizeBytes,
+    record.fileSizeBytes,
+  ];
+
+  for (const candidate of candidates) {
+    if (typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0) {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
 export function CopyrightFlow() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const routeState = (location.state ?? {}) as {
     musicTitle?: string;
     prefetchedStatus?: Record<string, any> | null;
   };
-  const cachedFlow = id ? getCopyrightFlowCache(id) : null;
+  const cachedFlow = id ? getCopyrightFlowCache(id, user?.id) : null;
   const seededStatus = routeState.prefetchedStatus ?? cachedFlow?.status ?? null;
   const seededMusicTitle =
     routeState.musicTitle || cachedFlow?.musicTitle || "这首歌";
@@ -75,7 +124,8 @@ export function CopyrightFlow() {
     seededMusicTitle !== "这首歌";
   const {
     wallet,
-    isWalletAvailable,
+    isWalletAvailable: isPluginWalletAvailable,
+    pluginWalletOptions,
     isWalletConnectConfigured,
     walletConnectUri,
     walletConnectError,
@@ -98,6 +148,8 @@ export function CopyrightFlow() {
     return "loading";
   });
   const [musicTitle, setMusicTitle] = useState(seededMusicTitle);
+  const [musicDuration, setMusicDuration] = useState<number | null>(null);
+  const [musicFileSize, setMusicFileSize] = useState<number | null>(null);
   const [jobStatusMessage, setJobStatusMessage] = useState(() => {
     if (cachedResolvedStatus === "anchored") return "版权认证已完成";
     if (cachedResolvedStatus === "claimed") return "已提交声明，等待锚定...";
@@ -125,28 +177,106 @@ export function CopyrightFlow() {
     useState<StoredCopyrightOwnerProfile | null>(null);
   const initialOwnerDraft = loadCopyrightOwnerDraft();
   const initialOwnerProfile = loadCopyrightOwnerProfile();
+  const ownerDefaults = useMemo(() => {
+    const fallbackOwnerName =
+      user?.name?.trim() || user?.email?.split("@")[0] || "当前用户";
+    return {
+      ownerName: sanitizeSingleLineInput(
+        fallbackOwnerName,
+        FORM_LIMITS.copyrightOwnerNameMaxLength,
+      ),
+      idNumber: sanitizeSingleLineInput(user?.email || "", FORM_LIMITS.idNumberMaxLength),
+      ownerRegion: "GM·共鸣",
+    };
+  }, [user?.email, user?.name]);
   const [ownerForm, setOwnerForm] = useState({
-    ownerName: initialOwnerDraft?.ownerName || initialOwnerProfile?.ownerName || "",
+    ownerName:
+      initialOwnerDraft?.ownerName || initialOwnerProfile?.ownerName || ownerDefaults.ownerName,
     ownerRegion:
-      initialOwnerDraft?.ownerRegion || initialOwnerProfile?.ownerRegion || "",
-    idNumber: initialOwnerDraft?.idNumber || initialOwnerProfile?.idNumber || "",
+      initialOwnerDraft?.ownerRegion || initialOwnerProfile?.ownerRegion || ownerDefaults.ownerRegion,
+    idNumber:
+      initialOwnerDraft?.idNumber || initialOwnerProfile?.idNumber || ownerDefaults.idNumber,
   });
   const [submittedOwnerName, setSubmittedOwnerName] = useState("");
   const autoStartedRef = useRef(false);
   const embeddedTimerRef = useRef<number | null>(null);
-  const [embeddedCountdown, setEmbeddedCountdown] = useState(10);
+  const [embeddedCountdown, setEmbeddedCountdown] = useState(
+    DEFAULT_EMBEDDED_SIGNING_COUNTDOWN_SECONDS,
+  );
   const [walletConnectQrUrl, setWalletConnectQrUrl] = useState<string | null>(null);
   const [selectedSigningMethod, setSelectedSigningMethod] =
     useState<SigningMethod>(null);
+  const [hasAcceptedCopyrightNotice, setHasAcceptedCopyrightNotice] = useState(true);
+  const [showAlternativeSigningMethods, setShowAlternativeSigningMethods] =
+    useState(false);
+  const [showPluginWalletPicker, setShowPluginWalletPicker] = useState(false);
+  const [isDefaultSigningCountdownSuspended, setIsDefaultSigningCountdownSuspended] =
+    useState(false);
+  const [signingProgress, setSigningProgress] = useState<SigningProgressState>({
+    title: "正在准备签名",
+    description: "请稍候，签名流程即将开始。",
+  });
+  const detectedPluginWalletName = isPluginWalletAvailable
+    ? getPluginWalletName()
+    : null;
+  const defaultPluginWalletOption = pluginWalletOptions[0] ?? null;
+  const hasMultiplePluginWallets = pluginWalletOptions.length > 1;
+  const defaultCountdownSigningMethod: Exclude<SigningMethod, "walletconnect" | null> =
+    isPluginWalletAvailable ? "plugin" : "embedded";
+  const defaultCountdownSigningLabel =
+    defaultCountdownSigningMethod === "plugin"
+      ? defaultPluginWalletOption?.name || detectedPluginWalletName || wallet.providerName || "钱包 App"
+      : "内置钱包";
 
-  const signingConnectLoadingText =
-    selectedSigningMethod === "plugin"
-      ? `正在连接${wallet.providerName || "第三方钱包"}...`
-      : selectedSigningMethod === "embedded"
-        ? "正在执行签名..."
-        : selectedSigningMethod === "walletconnect"
-          ? "正在连接扫码签名..."
-          : "正在连接签名方式...";
+  const updateSigningProgress = (
+    title: string,
+    description: string,
+    options?: {
+      syncJobStatusMessage?: boolean;
+    },
+  ) => {
+    setSigningProgress({ title, description });
+    if (options?.syncJobStatusMessage) {
+      setJobStatusMessage(description);
+    }
+  };
+
+  const handleClaimSigningStatusChange = (status: ClaimSigningStatus) => {
+    if (status === "preparing_challenge") {
+      updateSigningProgress(
+        "正在生成版权签名请求",
+        "正在向服务端获取本次版权声明的签名挑战。",
+        { syncJobStatusMessage: true },
+      );
+      return;
+    }
+
+    if (status === "awaiting_wallet_signature") {
+      updateSigningProgress(
+        "请在钱包中确认签名",
+        selectedSigningMethod === "walletconnect"
+          ? "请在扫码连接的钱包中确认本次版权签名。"
+          : `请在${wallet.providerName || "钱包 App"}中确认本次版权签名。`,
+        { syncJobStatusMessage: true },
+      );
+      return;
+    }
+
+    if (status === "signing_locally") {
+      updateSigningProgress(
+        "正在生成本地签名",
+        "正在使用内置钱包生成版权签名，请稍候。",
+        { syncJobStatusMessage: true },
+      );
+      return;
+    }
+
+    updateSigningProgress(
+      "签名已完成",
+      "签名已生成，正在提交版权声明。",
+      { syncJobStatusMessage: true },
+    );
+  };
 
   const processingTitle =
     jobStatusMessage.includes("初始化内置钱包") || jobStatusMessage.includes("执行签名")
@@ -180,6 +310,131 @@ export function CopyrightFlow() {
     return `${value.slice(0, 7)}...${value.slice(-5)}`;
   };
 
+  const maskIdentity = (value?: string | null) => {
+    const normalized = value?.trim();
+    if (!normalized) return "未提供";
+    if (normalized.includes("@")) {
+      const [localPart, domainPart] = normalized.split("@");
+      const visiblePrefix = localPart.slice(0, 2);
+      return `${visiblePrefix || "*"}***@${domainPart || "***"}`;
+    }
+    if (normalized.length <= 6) {
+      return `${normalized.slice(0, 1)}***${normalized.slice(-1)}`;
+    }
+    return `${normalized.slice(0, 2)}***${normalized.slice(-2)}`;
+  };
+
+  const effectiveOwnerForm = useMemo(
+    () => ({
+      ownerName: sanitizeSingleLineInput(
+        ownerForm.ownerName || ownerDefaults.ownerName,
+        FORM_LIMITS.copyrightOwnerNameMaxLength,
+      ),
+      idNumber: sanitizeSingleLineInput(
+        ownerForm.idNumber || ownerDefaults.idNumber,
+        FORM_LIMITS.idNumberMaxLength,
+      ),
+      ownerRegion: sanitizeSingleLineInput(
+        ownerForm.ownerRegion || ownerDefaults.ownerRegion,
+        FORM_LIMITS.copyrightOwnerRegionMaxLength,
+      ),
+    }),
+    [
+      ownerDefaults.idNumber,
+      ownerDefaults.ownerName,
+      ownerDefaults.ownerRegion,
+      ownerForm.idNumber,
+      ownerForm.ownerName,
+      ownerForm.ownerRegion,
+    ],
+  );
+
+  const ownerInfoStatusLabel =
+    effectiveOwnerForm.ownerName === ownerDefaults.ownerName &&
+    effectiveOwnerForm.idNumber === ownerDefaults.idNumber &&
+    effectiveOwnerForm.ownerRegion === ownerDefaults.ownerRegion
+      ? "默认值"
+      : "已完善";
+
+  const ownerInfoSummary = useMemo(
+    () => ({
+      ownerName: effectiveOwnerForm.ownerName,
+      maskedIdNumber: maskIdentity(effectiveOwnerForm.idNumber),
+    }),
+    [effectiveOwnerForm.idNumber, effectiveOwnerForm.ownerName],
+  );
+
+  const ensureOwnerProfileReady = async () => {
+    const ownerNameValidation = validateCopyrightOwnerName(effectiveOwnerForm.ownerName);
+    if (ownerNameValidation.error) {
+      toast.error(ownerNameValidation.error);
+      setStep("ownerInfo");
+      setSigningError(null);
+      return null;
+    }
+
+    const idNumberValidation = validateCopyrightIdNumber(effectiveOwnerForm.idNumber);
+    if (idNumberValidation.error) {
+      toast.error(idNumberValidation.error);
+      setStep("ownerInfo");
+      setSigningError(null);
+      return null;
+    }
+
+    const ownerRegionValidation = validateCopyrightRegion(effectiveOwnerForm.ownerRegion);
+    if (ownerRegionValidation.error) {
+      toast.error(ownerRegionValidation.error);
+      setStep("ownerInfo");
+      setSigningError(null);
+      return null;
+    }
+
+    const savedProfile = await saveCopyrightOwnerProfile({
+      ownerName: ownerNameValidation.value,
+      idNumber: idNumberValidation.value,
+      ownerRegion: ownerRegionValidation.value,
+    });
+
+    setAutoClaimProfile(savedProfile);
+    return savedProfile;
+  };
+
+  useEffect(() => {
+    const hasDraftOrProfile =
+      Boolean(initialOwnerDraft?.ownerName?.trim()) ||
+      Boolean(initialOwnerDraft?.ownerRegion?.trim()) ||
+      Boolean(initialOwnerDraft?.idNumber?.trim()) ||
+      Boolean(initialOwnerProfile?.ownerName?.trim()) ||
+      Boolean(initialOwnerProfile?.ownerRegion?.trim()) ||
+      Boolean(initialOwnerProfile?.idNumber?.trim());
+
+    const hasUserInput =
+      Boolean(ownerForm.ownerName.trim()) ||
+      Boolean(ownerForm.ownerRegion.trim()) ||
+      Boolean(ownerForm.idNumber.trim());
+
+    if (!hasDraftOrProfile && !hasUserInput) {
+      setOwnerForm({
+        ownerName: ownerDefaults.ownerName || "",
+        ownerRegion: ownerDefaults.ownerRegion,
+        idNumber: ownerDefaults.idNumber || "",
+      });
+    }
+  }, [
+    ownerDefaults.ownerName,
+    ownerDefaults.ownerRegion,
+    ownerDefaults.idNumber,
+    initialOwnerDraft?.ownerName,
+    initialOwnerDraft?.ownerRegion,
+    initialOwnerDraft?.idNumber,
+    initialOwnerProfile?.ownerName,
+    initialOwnerProfile?.ownerRegion,
+    initialOwnerProfile?.idNumber,
+    ownerForm.ownerName,
+    ownerForm.ownerRegion,
+    ownerForm.idNumber,
+  ]);
+
   const submitClaim = async (
     profile: Pick<StoredCopyrightOwnerProfile, "identityHash" | "schemaVersion" | "ownerName">,
   ) => {
@@ -204,16 +459,25 @@ export function CopyrightFlow() {
       setSigningError(null);
       setSubmittedOwnerName(profile.ownerName);
       setDisplayStatus("processing");
-      setJobStatusMessage("正在生成链上签名请求...");
+      updateSigningProgress(
+        "正在生成版权签名请求",
+        "正在向服务端获取本次版权声明的签名挑战。",
+        { syncJobStatusMessage: true },
+      );
       setStep("processing");
 
       const claim = await prepareAndSignClaim(
         id,
         profile.identityHash,
         profile.schemaVersion,
+        handleClaimSigningStatusChange,
       );
 
-      setJobStatusMessage("正在提交版权声明...");
+      updateSigningProgress(
+        "正在提交版权声明",
+        "签名已生成，正在提交版权声明。",
+        { syncJobStatusMessage: true },
+      );
       const job = await copyrightApi.submitCopyrightClaim(
         id,
         claim.challengeId,
@@ -227,10 +491,14 @@ export function CopyrightFlow() {
       let latestJob = job;
 
       while (finalStatus === "claim_requested" || finalStatus === "processing") {
-        setJobStatusMessage(
+        const nextMessage =
           finalStatus === "claim_requested"
             ? "版权声明已提交，等待链上确认..."
-            : "正在等待版权声明确认...",
+            : "正在等待版权声明确认...";
+        updateSigningProgress(
+          "正在等待链上确认",
+          nextMessage,
+          { syncJobStatusMessage: true },
         );
         await new Promise((resolve) => window.setTimeout(resolve, 2500));
         latestJob = await copyrightApi.getCopyrightJob(job.jobId);
@@ -261,7 +529,7 @@ export function CopyrightFlow() {
           claimTxHash: latestJob.claimTxHash ?? latestJob.txHash,
           certificateId: latestJob.certificateId ?? latestJob.jobId ?? latestJob.id,
           createdAt: new Date().toISOString(),
-        });
+        }, user?.id);
       }
       setJobStatusMessage(
         finalStatus === "anchored"
@@ -275,6 +543,14 @@ export function CopyrightFlow() {
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "版权声明失败，请稍后重试";
+
+      if (message.includes("取消钱包签名") || message.includes("取消扫码签名")) {
+        setSigningError(message);
+        setStep("signingConnect");
+        toast.error(message);
+        return;
+      }
+
       setErrorMessage(message);
       setSigningError(null);
       setStep("failed");
@@ -294,7 +570,11 @@ export function CopyrightFlow() {
     setSigningError(null);
     setErrorMessage(null);
     setSelectedSigningMethod("embedded");
-    setJobStatusMessage("正在初始化内置钱包...");
+    updateSigningProgress(
+      "正在初始化内置钱包",
+      "正在准备当前设备中的内置钱包。",
+      { syncJobStatusMessage: true },
+    );
     setStep("processing");
 
     const success = await connectEmbeddedWallet();
@@ -308,7 +588,11 @@ export function CopyrightFlow() {
 
     autoStartedRef.current = true;
     setAutoClaimProfile({ ...profile } as StoredCopyrightOwnerProfile);
-    setJobStatusMessage("正在生成链上签名请求...");
+    updateSigningProgress(
+      "内置钱包已就绪",
+      "内置钱包已准备完成，正在生成版权签名请求。",
+      { syncJobStatusMessage: true },
+    );
   };
 
   useEffect(() => {
@@ -350,14 +634,18 @@ export function CopyrightFlow() {
         resolvedMusicTitle = musicResult.value.title;
         if (isMounted) {
           setMusicTitle(musicResult.value.title);
+          setMusicDuration(musicResult.value.duration ?? null);
+          setMusicFileSize(extractMusicFileSize(musicResult.value));
         }
       } else if (isMounted) {
         setMusicTitle(resolvedMusicTitle);
+        setMusicDuration(null);
+        setMusicFileSize(null);
       }
 
       if (statusResult.status === "fulfilled") {
         const status = statusResult.value;
-        setCopyrightFlowCache(id, resolvedMusicTitle, status);
+        setCopyrightFlowCache(id, resolvedMusicTitle, status, user?.id);
         const resolvedStatus = resolveCopyrightDisplayStatus(status);
 
         if (resolvedStatus === "anchored") {
@@ -395,19 +683,14 @@ export function CopyrightFlow() {
       const canAutoClaim =
         Boolean(storedProfile?.identityHash) && hasActivatedCopyrightOwnerProfile();
 
-      if (storedProfile && canAutoClaim) {
-        setAutoClaimProfile(storedProfile);
-        setSelectedSigningMethod(null);
-        setSigningError(null);
-        setStep("chooseSigning");
-        return;
-      }
-
-      setAutoClaimProfile(null);
+      setAutoClaimProfile(storedProfile && canAutoClaim ? storedProfile : null);
       setSelectedSigningMethod(null);
+      setShowAlternativeSigningMethods(false);
+      setShowPluginWalletPicker(false);
+      setIsDefaultSigningCountdownSuspended(false);
       setSigningError(null);
       setDisplayStatus("unclaimed");
-      setStep("intro");
+      setStep("chooseSigning");
     };
 
     void bootstrap();
@@ -431,7 +714,7 @@ export function CopyrightFlow() {
 
         const resolvedStatus = resolveCopyrightDisplayStatus(status);
         const cacheTitle = musicTitle && musicTitle !== "这首歌" ? musicTitle : "";
-        setCopyrightFlowCache(id, cacheTitle, status);
+        setCopyrightFlowCache(id, cacheTitle, status, user?.id);
 
         if (resolvedStatus === "anchored") {
           setCopyrightRuid(status.ruid ?? null);
@@ -475,18 +758,22 @@ export function CopyrightFlow() {
   useEffect(() => {
     if (
       step !== "chooseSigning" ||
-      isWalletAvailable ||
+      selectedSigningMethod !== null ||
+      showAlternativeSigningMethods ||
+      isDefaultSigningCountdownSuspended ||
       wallet.isLoading ||
-      walletConnectUri
+      walletConnectUri ||
+      !hasAcceptedCopyrightNotice
     ) {
       if (embeddedTimerRef.current) {
         window.clearInterval(embeddedTimerRef.current);
         embeddedTimerRef.current = null;
       }
-      setEmbeddedCountdown(10);
+      setEmbeddedCountdown(DEFAULT_EMBEDDED_SIGNING_COUNTDOWN_SECONDS);
       return;
     }
 
+    setEmbeddedCountdown(DEFAULT_EMBEDDED_SIGNING_COUNTDOWN_SECONDS);
     embeddedTimerRef.current = window.setInterval(() => {
       setEmbeddedCountdown((current) => {
         if (current <= 1) {
@@ -507,27 +794,38 @@ export function CopyrightFlow() {
         embeddedTimerRef.current = null;
       }
     };
-  }, [autoClaimProfile, cancelWalletConnect, connectEmbeddedWallet, isWalletAvailable, step, wallet.isLoading, walletConnectUri]);
+  }, [
+    hasAcceptedCopyrightNotice,
+    isDefaultSigningCountdownSuspended,
+    selectedSigningMethod,
+    showAlternativeSigningMethods,
+    step,
+    wallet.isLoading,
+    walletConnectUri,
+  ]);
 
   useEffect(() => {
     if (
       step === "chooseSigning" &&
-      !isWalletAvailable &&
+      selectedSigningMethod === null &&
+      !isDefaultSigningCountdownSuspended &&
       !wallet.isLoading &&
       !walletConnectUri &&
       embeddedCountdown === 0 &&
-      !autoStartedRef.current
+      hasAcceptedCopyrightNotice
     ) {
-      const profile = autoClaimProfile || loadCopyrightOwnerProfile();
-      if (profile) {
-        autoStartedRef.current = true;
-        void startEmbeddedSigning(profile);
-      }
+      void (
+        defaultCountdownSigningMethod === "plugin"
+          ? handlePluginSigning("auto")
+          : handleEmbeddedSigning()
+      );
     }
   }, [
-    autoClaimProfile,
+    defaultCountdownSigningMethod,
     embeddedCountdown,
-    isWalletAvailable,
+    hasAcceptedCopyrightNotice,
+    isDefaultSigningCountdownSuspended,
+    selectedSigningMethod,
     step,
     wallet.isLoading,
     walletConnectUri,
@@ -565,7 +863,21 @@ export function CopyrightFlow() {
       ownerForm.idNumber.trim() ||
       ownerForm.ownerRegion.trim()
     ) {
-      saveCopyrightOwnerDraft(ownerForm);
+      const sanitizedDraft = {
+        ownerName: sanitizeSingleLineInput(
+          ownerForm.ownerName,
+          FORM_LIMITS.copyrightOwnerNameMaxLength,
+        ),
+        idNumber: sanitizeSingleLineInput(
+          ownerForm.idNumber,
+          FORM_LIMITS.idNumberMaxLength,
+        ),
+        ownerRegion: sanitizeSingleLineInput(
+          ownerForm.ownerRegion,
+          FORM_LIMITS.copyrightOwnerRegionMaxLength,
+        ),
+      };
+      saveCopyrightOwnerDraft(sanitizedDraft);
       return;
     }
 
@@ -588,85 +900,139 @@ export function CopyrightFlow() {
   }, [autoClaimProfile, selectedSigningMethod, step, wallet.account, wallet.address]);
 
   const handleSubmit = async () => {
-    if (!ownerForm.ownerName.trim()) {
-      toast.error("请填写真实姓名");
-      setStep("ownerInfo");
-      setSigningError(null);
+    const savedProfile = await ensureOwnerProfileReady();
+    if (!savedProfile) {
       return;
     }
 
-    if (!ownerForm.idNumber.trim()) {
-      toast.error("请填写身份证号码");
-      setStep("ownerInfo");
-      setSigningError(null);
-      return;
-    }
-
-    if (!ownerForm.ownerRegion.trim()) {
-      toast.error("请填写联系地址");
-      setStep("ownerInfo");
-      setSigningError(null);
-      return;
-    }
-
-    const savedProfile = await saveCopyrightOwnerProfile({
-      ownerName: ownerForm.ownerName,
-      idNumber: ownerForm.idNumber,
-      ownerRegion: ownerForm.ownerRegion,
-    });
-
-    setAutoClaimProfile(savedProfile);
     setSelectedSigningMethod(null);
     setSigningError(null);
+    setShowPluginWalletPicker(false);
+    setShowAlternativeSigningMethods(false);
+    setIsDefaultSigningCountdownSuspended(false);
     setStep("chooseSigning");
+    toast.success("版权所有者信息已更新");
   };
 
-  const handlePluginSigning = async () => {
-    const profile = autoClaimProfile || loadCopyrightOwnerProfile();
+  const startPluginSigning = async (
+    profile: StoredCopyrightOwnerProfile,
+    providerId?: string,
+    providerName?: string,
+    mode: "manual" | "auto" = "manual",
+  ) => {
+    setShowPluginWalletPicker(false);
+    setSigningError(null);
+    setShowAlternativeSigningMethods(false);
+    setSelectedSigningMethod("plugin");
+    updateSigningProgress(
+      `正在唤起${providerName || "钱包 App"}`,
+      "请在钱包 App 中选择账户并确认连接。",
+    );
+    setStep("signingConnect");
+
+    const result = await connectPluginWallet(providerId);
+    if (!result.ok) {
+      autoStartedRef.current = false;
+      setSigningError(result.error);
+      toast.error(result.error);
+
+      if (mode === "auto") {
+        setShowPluginWalletPicker(false);
+        setSelectedSigningMethod(null);
+        setShowAlternativeSigningMethods(true);
+        setIsDefaultSigningCountdownSuspended(true);
+        setStep("chooseSigning");
+        return;
+      }
+
+      if (hasMultiplePluginWallets) {
+        setShowPluginWalletPicker(true);
+      }
+      return;
+    }
+
+    updateSigningProgress(
+      `${providerName || wallet.providerName || "钱包 App"}已连接`,
+      "连接已完成，正在准备版权签名。",
+    );
+    autoStartedRef.current = true;
+    setAutoClaimProfile({ ...profile });
+  };
+
+  const handlePluginSigning = async (mode: "manual" | "auto" = "manual") => {
+    if (!hasAcceptedCopyrightNotice) {
+      toast.error("请先确认版权保护声明");
+      return;
+    }
+
+    if (!isPluginWalletAvailable) {
+      const message = "当前环境未检测到钱包 App";
+      setSigningError(message);
+      toast.error(message);
+      return;
+    }
+
+    const profile = await ensureOwnerProfileReady();
     if (!profile) {
-      toast.error("请先填写版权所有者信息");
-      setSigningError(null);
-      setStep("ownerInfo");
       return;
     }
 
     if (walletConnectUri) {
       await cancelWalletConnect();
     }
-    setSigningError(null);
-    setSelectedSigningMethod("plugin");
-    setStep("signingConnect");
 
-    const result = await connectPluginWallet();
-    if (!result.ok) {
-      setSigningError(result.error);
-      toast.error(result.error);
+    setIsDefaultSigningCountdownSuspended(mode === "manual");
+
+    if (mode === "manual" && hasMultiplePluginWallets) {
+      autoStartedRef.current = false;
+      setAutoClaimProfile({ ...profile });
+      setSigningError(null);
+      setShowAlternativeSigningMethods(false);
+      setShowPluginWalletPicker(true);
+      setSelectedSigningMethod("plugin");
+      updateSigningProgress(
+        "选择钱包",
+        "检测到多个可用钱包，请选择一个继续连接与签名。",
+      );
+      setStep("signingConnect");
       return;
     }
-    autoStartedRef.current = true;
-    setAutoClaimProfile({ ...profile });
+
+    await startPluginSigning(
+      profile,
+      defaultPluginWalletOption?.id,
+      defaultPluginWalletOption?.name || detectedPluginWalletName || "钱包 App",
+      mode,
+    );
   };
 
   const handleEmbeddedSigning = async () => {
-    const profile = autoClaimProfile || loadCopyrightOwnerProfile();
+    if (!hasAcceptedCopyrightNotice) {
+      toast.error("请先确认版权保护声明");
+      return;
+    }
+
+    const profile = await ensureOwnerProfileReady();
     if (!profile) {
-      toast.error("请先填写版权所有者信息");
-      setSigningError(null);
-      setStep("ownerInfo");
       return;
     }
 
     autoStartedRef.current = false;
     setAutoClaimProfile({ ...profile });
+    setShowPluginWalletPicker(false);
+    setShowAlternativeSigningMethods(false);
+    setIsDefaultSigningCountdownSuspended(true);
+    updateSigningProgress(
+      "正在准备内置钱包",
+      "正在初始化当前设备中的内置钱包。",
+      { syncJobStatusMessage: true },
+    );
     await startEmbeddedSigning(profile);
   };
 
   const handleWalletConnectSigning = async () => {
-    const profile = autoClaimProfile || loadCopyrightOwnerProfile();
-    if (!profile) {
-      toast.error("请先填写版权所有者信息");
-      setSigningError(null);
-      setStep("ownerInfo");
+    if (!hasAcceptedCopyrightNotice) {
+      toast.error("请先确认版权保护声明");
       return;
     }
 
@@ -677,13 +1043,25 @@ export function CopyrightFlow() {
       return;
     }
 
+    const profile = await ensureOwnerProfileReady();
+    if (!profile) {
+      return;
+    }
+
     if (embeddedTimerRef.current) {
       window.clearInterval(embeddedTimerRef.current);
       embeddedTimerRef.current = null;
     }
-    setEmbeddedCountdown(10);
+    setEmbeddedCountdown(DEFAULT_EMBEDDED_SIGNING_COUNTDOWN_SECONDS);
     setSigningError(null);
+    setShowPluginWalletPicker(false);
+    setShowAlternativeSigningMethods(false);
+    setIsDefaultSigningCountdownSuspended(true);
     setSelectedSigningMethod("walletconnect");
+    updateSigningProgress(
+      "正在建立扫码连接",
+      "请使用支持 WalletConnect 的钱包扫码并确认连接。",
+    );
     setStep("signingConnect");
 
     autoStartedRef.current = true;
@@ -694,7 +1072,52 @@ export function CopyrightFlow() {
       autoStartedRef.current = false;
       setSigningError(result.error);
       toast.error(result.error);
+      return;
     }
+
+    updateSigningProgress(
+      "扫码连接已建立",
+      "请在钱包中确认本次版权签名。",
+    );
+  };
+
+  const handleCancelSigning = async () => {
+    if (embeddedTimerRef.current) {
+      window.clearInterval(embeddedTimerRef.current);
+      embeddedTimerRef.current = null;
+    }
+    await cancelWalletConnect();
+    autoStartedRef.current = false;
+    setSelectedSigningMethod(null);
+    setSigningError(null);
+    setShowPluginWalletPicker(false);
+    setShowAlternativeSigningMethods(false);
+    navigate(-1);
+  };
+
+  const handleBack = async () => {
+    if (step === "intro" || step === "ownerInfo") {
+      setStep("chooseSigning");
+      return;
+    }
+
+    if (step === "signingConnect") {
+      if (embeddedTimerRef.current) {
+        window.clearInterval(embeddedTimerRef.current);
+        embeddedTimerRef.current = null;
+      }
+      await cancelWalletConnect();
+      autoStartedRef.current = false;
+      setSelectedSigningMethod(null);
+      setSigningError(null);
+      setShowPluginWalletPicker(false);
+      setShowAlternativeSigningMethods(true);
+      setIsDefaultSigningCountdownSuspended(true);
+      setStep("chooseSigning");
+      return;
+    }
+
+    navigate(-1);
   };
 
   return (
@@ -702,7 +1125,7 @@ export function CopyrightFlow() {
       {/* Header */}
       <div className="sticky top-0 bg-white z-10 px-6 py-4 flex items-center border-b border-gray-200">
         <button
-          onClick={() => navigate(-1)}
+          onClick={() => void handleBack()}
           className="p-2 hover:bg-gray-100 rounded-full transition-colors"
         >
           <ArrowLeft className="w-6 h-6 text-gray-900" />
@@ -753,89 +1176,183 @@ export function CopyrightFlow() {
             animate={{ opacity: 1, y: 0 }}
             className="px-6 py-8"
           >
-            <div className="bg-white rounded-2xl p-8 text-center shadow-sm">
-              <Wallet className="w-14 h-14 text-indigo-600 mx-auto mb-5" />
-              <h2 className="text-2xl font-bold text-gray-900 mb-3">
-                {isWalletAvailable ? "选择签名方式" : "准备执行签名"}
-              </h2>
-              <p className="text-gray-600 mb-6">
-                {isWalletAvailable
-                  ? "本次版权声明需要一次签名确认。你可以使用钱包 App、内置钱包，或扫码签名。"
-                  : "正在初始化内置钱包，准备继续为您的音乐完成签名。"}
-              </p>
-
-              {isWalletAvailable ? (
-                <div className="space-y-3 mb-3">
-                  <button
-                    onClick={() => void handlePluginSigning()}
-                    disabled={wallet.isLoading}
-                    className="w-full rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-4 text-left transition-colors hover:bg-indigo-100 disabled:opacity-60"
+            <div className="bg-white rounded-2xl p-8 shadow-sm">
+              <div className="text-center">
+                {!showAlternativeSigningMethods &&
+                !isDefaultSigningCountdownSuspended &&
+                hasAcceptedCopyrightNotice &&
+                embeddedCountdown > 0 &&
+                !wallet.isLoading ? (
+                  <motion.div
+                    className="mx-auto mb-5 flex h-14 w-14 items-center justify-center text-indigo-600"
+                    animate={{
+                      scale: [1, 1.08, 1],
+                      opacity: [0.85, 1, 0.85],
+                    }}
+                    transition={{
+                      duration: 1.8,
+                      repeat: Infinity,
+                      ease: "easeInOut",
+                    }}
                   >
-                    <div className="flex items-center gap-3">
-                      <Smartphone className="h-6 w-6 text-indigo-600" />
-                      <div className="min-w-0">
-                        <div className="font-semibold text-gray-900">使用钱包 App</div>
-                        <div className="text-sm text-gray-600">MetaMask、imToken、OKX Wallet 等</div>
-                      </div>
-                    </div>
+                    <Wallet className="h-14 w-14 drop-shadow-[0_0_10px_rgba(99,102,241,0.18)]" />
+                  </motion.div>
+                ) : (
+                  <Wallet className="w-14 h-14 text-indigo-600 mx-auto mb-5" />
+                )}
+                <h2 className="text-2xl font-bold text-gray-900 mb-3">
+                  准备发起版权声明
+                </h2>
+                <div className="mb-5">
+                  <div className="text-base font-medium text-gray-900 break-all">
+                    <span>{musicTitle}</span>
+                    <span className="ml-1 text-sm font-normal text-gray-500">
+                      （时长 {formatSeconds(musicDuration)}）
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-gray-200 bg-gray-50 p-5 mb-4">
+                <div className="flex items-center justify-between gap-4 mb-3">
+                  <div className="font-semibold text-gray-900">
+                    所有者信息
+                    <span className="ml-2 text-sm font-medium text-gray-500">
+                      {ownerInfoStatusLabel}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => setStep("ownerInfo")}
+                    className="text-sm text-indigo-600 hover:text-indigo-700 transition-colors"
+                  >
+                    编辑
                   </button>
+                </div>
+                <div className="space-y-2 text-sm text-gray-600">
+                  <div>名称：{ownerInfoSummary.ownerName}</div>
+                  <div>身份证明：{ownerInfoSummary.maskedIdNumber}</div>
+                </div>
+              </div>
+
+              {!showAlternativeSigningMethods && !isDefaultSigningCountdownSuspended ? (
+              <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-5 mb-4">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <div className="text-sm text-indigo-700 mb-1">签名方式</div>
+                    <div className="text-lg font-semibold text-gray-900">
+                      {defaultCountdownSigningLabel}
+                    </div>
+                    <p className="text-sm text-gray-600 mt-2">
+                      {hasAcceptedCopyrightNotice
+                        ? `将在 ${embeddedCountdown} 秒后开始签名。`
+                        : "请先勾选下方确认，再继续默认签名流程。"}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-xs text-indigo-700 mb-1">即将开始</div>
+                    <div className="text-3xl font-bold text-indigo-600">
+                      {embeddedCountdown}s
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => {
+                    if (embeddedTimerRef.current) {
+                      window.clearInterval(embeddedTimerRef.current);
+                      embeddedTimerRef.current = null;
+                    }
+                    setIsDefaultSigningCountdownSuspended(true);
+                    setShowAlternativeSigningMethods(true);
+                  }}
+                  className="mt-5 w-full rounded-xl bg-indigo-600 py-3 text-white font-semibold hover:bg-indigo-700 transition-colors disabled:opacity-60"
+                >
+                  切换签名方式
+                </button>
+              </div>
+              ) : null}
+
+              {showAlternativeSigningMethods && (
+                <div className="rounded-2xl border border-gray-200 bg-gray-50 p-4 mb-4 space-y-3">
+                  <div className="text-sm font-medium text-gray-700">其他签名方式</div>
+                  {isPluginWalletAvailable ? (
+                    <button
+                      onClick={() => void handlePluginSigning()}
+                      disabled={wallet.isLoading}
+                      className="w-full rounded-xl border border-indigo-200 bg-indigo-50/80 px-4 py-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:bg-indigo-100 hover:shadow-md active:translate-y-0 active:scale-[0.99] disabled:opacity-60"
+                    >
+                      <div className="flex items-center gap-3">
+                        <Smartphone className="h-5 w-5 text-indigo-600" />
+                        <div>
+                          <div className="font-semibold text-gray-900">钱包 App</div>
+                          <div className="text-sm text-gray-600">MetaMask、imToken、OKX Wallet 等</div>
+                        </div>
+                      </div>
+                    </button>
+                  ) : null}
+
+                  {isWalletConnectConfigured ? (
+                    <button
+                      onClick={() => void handleWalletConnectSigning()}
+                      className="w-full rounded-xl border border-sky-200 bg-sky-50/80 px-4 py-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:bg-sky-100 hover:shadow-md active:translate-y-0 active:scale-[0.99]"
+                    >
+                      <div className="flex items-center gap-3">
+                        <QrCode className="h-5 w-5 text-sky-700" />
+                        <div>
+                          <div className="font-semibold text-gray-900">扫码签名</div>
+                          <div className="text-sm text-gray-600">使用支持 WalletConnect 的钱包完成签名</div>
+                        </div>
+                      </div>
+                    </button>
+                  ) : null}
 
                   <button
                     onClick={() => void handleEmbeddedSigning()}
                     disabled={wallet.isLoading}
-                    className="w-full rounded-2xl border border-gray-200 bg-gray-50 px-4 py-4 text-left transition-colors hover:bg-gray-100 disabled:opacity-60"
+                    className="w-full rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:bg-amber-100 hover:shadow-md active:translate-y-0 active:scale-[0.99] disabled:opacity-60"
                   >
                     <div className="flex items-center gap-3">
-                      <Wallet className="h-6 w-6 text-gray-700" />
-                      <div className="min-w-0">
-                        <div className="font-semibold text-gray-900">使用内置钱包</div>
+                      <Wallet className="h-5 w-5 text-amber-700" />
+                      <div>
+                        <div className="font-semibold text-gray-900">继续使用内置钱包</div>
                         <div className="text-sm text-gray-600">在当前设备中快速完成签名</div>
                       </div>
                     </div>
                   </button>
                 </div>
-              ) : (
-                <div className="mb-5 flex flex-col items-center">
-                  <LoaderCircle className="w-10 h-10 text-indigo-600 animate-spin mb-3" />
-                  <p className="text-sm text-gray-500">正在准备内置钱包...</p>
+              )}
+
+              {signingError && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800 mb-4">
+                  {signingError}
                 </div>
               )}
 
-              <div className="mt-2 flex items-center justify-center gap-6">
-                {isWalletConnectConfigured ? (
+              <button
+                onClick={() => void handleCancelSigning()}
+                className="w-full rounded-xl bg-rose-500 py-3 text-white font-semibold hover:bg-rose-600 transition-colors"
+              >
+                取消签名
+              </button>
+
+              <div className="mt-4 flex items-start gap-3 px-1 py-2">
+                <input
+                  type="checkbox"
+                  checked={hasAcceptedCopyrightNotice}
+                  onChange={(event) => setHasAcceptedCopyrightNotice(event.target.checked)}
+                  className="mt-1 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <div className="text-sm leading-6 text-gray-500">
+                  我已知晓
                   <button
-                    onClick={() => void handleWalletConnectSigning()}
-                    className="flex items-center gap-2 py-2 text-sm text-gray-400 transition-colors hover:text-gray-600"
+                    type="button"
+                    onClick={() => setStep("intro")}
+                    className="text-indigo-600 hover:text-indigo-700 transition-colors"
                   >
-                    <QrCode className="h-4 w-4" />
-                    扫码签名
+                    版权保护声明
                   </button>
-                ) : (
-                  <div className="py-2 text-sm text-gray-300">
-                    {isWalletAvailable ? "扫码签名暂未启用" : ""}
-                  </div>
-                )}
-
-                <button
-                  onClick={() => void (async () => {
-                    if (embeddedTimerRef.current) {
-                      window.clearInterval(embeddedTimerRef.current);
-                      embeddedTimerRef.current = null;
-                    }
-                    await cancelWalletConnect();
-                    setSigningError(null);
-
-                    if (autoClaimProfile) {
-                      navigate(-1);
-                      return;
-                    }
-
-                    setStep("ownerInfo");
-                  })()}
-                  className="py-2 text-sm text-gray-600 hover:text-gray-900 transition-colors"
-                >
-                  {autoClaimProfile ? "取消签名" : "返回版权所有者信息"}
-                </button>
+                  ，并确认当前提交信息真实有效。
+                </div>
               </div>
             </div>
           </motion.div>
@@ -849,14 +1366,53 @@ export function CopyrightFlow() {
             className="px-6 py-8"
           >
             <div className="bg-white rounded-2xl p-8 text-center shadow-sm">
-              {selectedSigningMethod === "plugin" && (
+              {selectedSigningMethod === "plugin" && showPluginWalletPicker && (
                 <>
                   <Smartphone className="w-14 h-14 text-indigo-600 mx-auto mb-5" />
                   <h2 className="text-2xl font-bold text-gray-900 mb-3">
-                    连接{wallet.providerName || "钱包 App"}
+                    选择钱包
                   </h2>
                   <p className="text-gray-600 mb-6">
-                    请在钱包 App 中确认连接，并完成本次签名。
+                    检测到多个可用钱包，请选择一个继续连接与签名。
+                  </p>
+                  <div className="space-y-3 text-left">
+                    {pluginWalletOptions.map((option) => (
+                      <button
+                        key={option.id}
+                        onClick={() => {
+                          if (!autoClaimProfile) {
+                            return;
+                          }
+                          void startPluginSigning(
+                            autoClaimProfile,
+                            option.id,
+                            option.name,
+                          );
+                        }}
+                        className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 transition-colors hover:bg-gray-50 disabled:opacity-60"
+                        disabled={wallet.isLoading}
+                      >
+                        <div className="flex items-center gap-3">
+                          <Smartphone className="h-5 w-5 text-indigo-600" />
+                          <div>
+                            <div className="font-semibold text-gray-900">{option.name}</div>
+                            <div className="text-sm text-gray-600">连接并使用 {option.name} 完成签名</div>
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {selectedSigningMethod === "plugin" && !showPluginWalletPicker && (
+                <>
+                  <Smartphone className="w-14 h-14 text-indigo-600 mx-auto mb-5" />
+                  <h2 className="text-2xl font-bold text-gray-900 mb-3">
+                    {signingProgress.title}
+                  </h2>
+                  <p className="text-gray-600 mb-6">
+                    {signingProgress.description}
                   </p>
                 </>
               )}
@@ -864,9 +1420,9 @@ export function CopyrightFlow() {
               {selectedSigningMethod === "embedded" && (
                 <>
                   <Wallet className="w-14 h-14 text-indigo-600 mx-auto mb-5" />
-                  <h2 className="text-2xl font-bold text-gray-900 mb-3">正在签名中</h2>
+                  <h2 className="text-2xl font-bold text-gray-900 mb-3">{signingProgress.title}</h2>
                   <p className="text-gray-600 mb-6">
-                    正在为您的音乐生成版权声明并完成签名，请稍候。
+                    {signingProgress.description}
                   </p>
                 </>
               )}
@@ -874,17 +1430,17 @@ export function CopyrightFlow() {
               {selectedSigningMethod === "walletconnect" && (
                 <>
                   <QrCode className="w-14 h-14 text-indigo-600 mx-auto mb-5" />
-                  <h2 className="text-2xl font-bold text-gray-900 mb-3">扫码签名</h2>
+                  <h2 className="text-2xl font-bold text-gray-900 mb-3">{signingProgress.title}</h2>
                   <p className="text-gray-600 mb-6">
-                    请使用支持 WalletConnect 的钱包扫码，并在钱包中确认连接与签名。
+                    {signingProgress.description}
                   </p>
                 </>
               )}
 
-              {!walletConnectUri && !signingError && !walletConnectError && (
+              {!showPluginWalletPicker && !walletConnectUri && !signingError && !walletConnectError && (
                 <div className="mb-6 flex flex-col items-center">
                   <LoaderCircle className="w-10 h-10 text-indigo-600 animate-spin mb-3" />
-                  <p className="text-sm text-gray-500">{signingConnectLoadingText}</p>
+                  <p className="text-sm text-gray-500">{signingProgress.description}</p>
                 </div>
               )}
 
@@ -908,7 +1464,7 @@ export function CopyrightFlow() {
 
               {(signingError || walletConnectError) && (
                 <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm leading-6 text-amber-800">
-                  <div className="font-medium">签名连接失败</div>
+                  <div className="font-medium">签名流程已中断</div>
                   <div>{signingError || walletConnectError}</div>
                 </div>
               )}
@@ -921,7 +1477,7 @@ export function CopyrightFlow() {
                         ? handleWalletConnectSigning()
                         : selectedSigningMethod === "embedded"
                           ? handleEmbeddedSigning()
-                          : handlePluginSigning()
+                          : handlePluginSigning("manual")
                     )}
                     className="w-full rounded-xl bg-indigo-600 py-3 text-white font-semibold hover:bg-indigo-700 transition-colors"
                   >
@@ -939,7 +1495,10 @@ export function CopyrightFlow() {
                       await cancelWalletConnect();
                       autoStartedRef.current = false;
                       setSigningError(null);
+                      setShowPluginWalletPicker(false);
                       setSelectedSigningMethod(null);
+                      setShowAlternativeSigningMethods(true);
+                      setIsDefaultSigningCountdownSuspended(true);
                       setStep("chooseSigning");
                     })()}
                     className="w-full py-3 text-gray-600 hover:text-gray-900 transition-colors"
@@ -980,7 +1539,7 @@ export function CopyrightFlow() {
                   <div className="w-6 h-6 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
                     <Check className="w-4 h-4 text-green-600" />
                   </div>
-                  <p className="text-gray-700">下一步需要填写版权所有者信息</p>
+                  <p className="text-gray-700">默认会使用当前资料与系统检测到的签名方式先发起版权声明，你也可以随时返回修改资料或切换签名方式。</p>
                 </div>
                 <div className="flex items-start gap-3">
                   <div className="w-6 h-6 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
@@ -1001,16 +1560,16 @@ export function CopyrightFlow() {
               </div>
 
               <button
-                onClick={() => setStep("ownerInfo")}
+                onClick={() => setStep("chooseSigning")}
                 className="w-full py-4 bg-indigo-600 text-white rounded-xl font-semibold hover:bg-indigo-700 transition-colors"
               >
-                我知道了，继续
+                返回签名方式
               </button>
               <button
-                onClick={() => navigate(-1)}
+                onClick={() => setStep("chooseSigning")}
                 className="w-full py-3 text-gray-600 hover:text-gray-900 transition-colors mt-2"
               >
-                稍后再说
+                稍后查看
               </button>
             </div>
           </motion.div>
@@ -1039,7 +1598,7 @@ export function CopyrightFlow() {
               <div className="space-y-4 mb-6">
                 <div>
                   <label className="block text-sm text-gray-500 mb-2">
-                    真实姓名
+                    名称
                   </label>
                   <input
                     type="text"
@@ -1047,17 +1606,20 @@ export function CopyrightFlow() {
                     onChange={(e) =>
                       setOwnerForm((current) => ({
                         ...current,
-                        ownerName: e.target.value,
+                        ownerName: sanitizeSingleLineInput(
+                          e.target.value,
+                          FORM_LIMITS.copyrightOwnerNameMaxLength,
+                        ),
                       }))
                     }
-                    placeholder="请输入真实姓名"
+                    placeholder="请输入名称"
                     className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600"
                   />
                 </div>
 
                 <div>
                   <label className="block text-sm text-gray-500 mb-2">
-                    身份证号码
+                    身份证明
                   </label>
                   <input
                     type="text"
@@ -1065,17 +1627,20 @@ export function CopyrightFlow() {
                     onChange={(e) =>
                       setOwnerForm((current) => ({
                         ...current,
-                        idNumber: e.target.value,
+                        idNumber: sanitizeSingleLineInput(
+                          e.target.value,
+                          FORM_LIMITS.idNumberMaxLength,
+                        ),
                       }))
                     }
-                    placeholder="请输入身份证号码"
+                    placeholder="请输入身份证明"
                     className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600"
                   />
                 </div>
 
                 <div>
                   <label className="block text-sm text-gray-500 mb-2">
-                    联系地址
+                    其他信息
                   </label>
                   <input
                     type="text"
@@ -1083,10 +1648,13 @@ export function CopyrightFlow() {
                     onChange={(e) =>
                       setOwnerForm((current) => ({
                         ...current,
-                        ownerRegion: e.target.value,
+                        ownerRegion: sanitizeSingleLineInput(
+                          e.target.value,
+                          FORM_LIMITS.copyrightOwnerRegionMaxLength,
+                        ),
                       }))
                     }
-                    placeholder="请输入联系地址"
+                    placeholder="请输入其他信息"
                     className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600"
                   />
                 </div>
@@ -1096,13 +1664,13 @@ export function CopyrightFlow() {
                 onClick={() => void handleSubmit()}
                 className="w-full py-4 bg-indigo-600 text-white rounded-xl font-semibold hover:bg-indigo-700 transition-colors"
               >
-                确认并提交版权声明
+                保存并返回签名方式
               </button>
               <button
-                onClick={() => setStep("intro")}
+                onClick={() => setStep("chooseSigning")}
                 className="w-full py-3 text-gray-600 hover:text-gray-900 transition-colors mt-2"
               >
-                返回说明
+                返回签名方式
               </button>
             </div>
           </motion.div>

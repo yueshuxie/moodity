@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
+import { useAuth } from "../contexts/AuthContext";
 import {
   ArrowLeft,
   Shield,
@@ -13,12 +14,18 @@ import {
 } from "lucide-react";
 import { FrontendMusic, adaptMusic } from "../config/adapters";
 import { musicApi, copyrightApi, MusicCopyrightStatus } from "../services/api";
-import { useAuth } from "../contexts/AuthContext";
 import {
   loadCopyrightOwnerProfile,
   saveCopyrightOwnerProfile,
 } from "../services/copyrightOwner";
 import { toast } from "sonner";
+import {
+  FORM_LIMITS,
+  sanitizeSingleLineInput,
+  validateCopyrightOwnerName,
+  validateCopyrightIdNumber,
+  validateCopyrightRegion,
+} from "../services/formValidation";
 import {
   getCopyrightStatusMeta,
   resolveCopyrightDisplayStatus,
@@ -31,10 +38,22 @@ import {
 
 type CopyrightStatus = "all" | "anchored" | "pending" | "unclaimed";
 
+function truncateDisplayText(value: string | undefined | null, maxLength: number) {
+  const text = (value || "").trim();
+  if (text.length <= maxLength) return text;
+  return `${text.slice(0, maxLength)}...`;
+}
+
+function shortHex(value?: string | null) {
+  if (!value) return "";
+  if (value.length <= 12) return value;
+  return `${value.slice(0, 7)}...${value.slice(-5)}`;
+}
+
 export function CopyrightManagement() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const cachedManagement = getCopyrightManagementCache();
+  const cachedManagement = getCopyrightManagementCache(user?.id);
   const [activeTab, setActiveTab] = useState<CopyrightStatus>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [musicList, setMusicList] = useState<FrontendMusic[]>(
@@ -47,11 +66,26 @@ export function CopyrightManagement() {
   const [storedOwnerProfile, setStoredOwnerProfile] = useState(() =>
     loadCopyrightOwnerProfile(),
   );
+  const [isSavingOwnerProfile, setIsSavingOwnerProfile] = useState(false);
   const [ownerForm, setOwnerForm] = useState({
     ownerName: "",
     idNumber: "",
     ownerRegion: "",
   });
+
+  const getDefaultOwnerProfile = () => {
+    return {
+      ownerName: sanitizeSingleLineInput(
+        user?.name || "",
+        FORM_LIMITS.copyrightOwnerNameMaxLength,
+      ),
+      idNumber: sanitizeSingleLineInput(
+        user?.email || "",
+        FORM_LIMITS.idNumberMaxLength,
+      ),
+      ownerRegion: "GM·共鸣",
+    };
+  };
 
   useEffect(() => {
     if (cachedManagement?.musicList?.length) {
@@ -62,13 +96,17 @@ export function CopyrightManagement() {
     musicApi.listMusic({ type: 'my' }).then((result) => {
       const nextMusicList = result.items.map(adaptMusic);
       setMusicList(nextMusicList);
-      setCopyrightManagementCache(nextMusicList, cachedManagement?.statusMap || {});
+      setCopyrightManagementCache(
+        nextMusicList,
+        cachedManagement?.statusMap || {},
+        user?.id,
+      );
     }).catch(() => {
       if (!cachedManagement?.musicList?.length) {
         setMusicList([]);
       }
     });
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     if (musicList.length === 0) {
@@ -93,7 +131,7 @@ export function CopyrightManagement() {
         if (!cancelled) {
           const merged = { ...nextStatusMap };
           setCopyrightStatusMap((current) => ({ ...current, ...merged }));
-          mergeCopyrightManagementStatusCache(merged);
+          mergeCopyrightManagementStatusCache(merged, user?.id);
         }
       }
     })();
@@ -110,12 +148,22 @@ export function CopyrightManagement() {
 
     const currentProfile = loadCopyrightOwnerProfile();
     setStoredOwnerProfile(currentProfile);
+    const defaults = getDefaultOwnerProfile();
     setOwnerForm({
-      ownerName: currentProfile?.ownerName || "",
-      idNumber: currentProfile?.idNumber || "",
-      ownerRegion: currentProfile?.ownerRegion || "",
+      ownerName: sanitizeSingleLineInput(
+        currentProfile?.ownerName || defaults.ownerName,
+        FORM_LIMITS.copyrightOwnerNameMaxLength,
+      ),
+      idNumber: sanitizeSingleLineInput(
+        currentProfile?.idNumber || defaults.idNumber,
+        FORM_LIMITS.idNumberMaxLength,
+      ),
+      ownerRegion: sanitizeSingleLineInput(
+        currentProfile?.ownerRegion || defaults.ownerRegion,
+        FORM_LIMITS.copyrightOwnerRegionMaxLength,
+      ),
     });
-  }, [showOwnerModal]);
+  }, [showOwnerModal, user?.name, user?.email]);
 
   const getResolvedStatus = (music: FrontendMusic) =>
     resolveCopyrightDisplayStatus(
@@ -156,30 +204,54 @@ export function CopyrightManagement() {
 
   const ownerInfoChanged =
     hasStoredOwnerProfile &&
-    (ownerForm.ownerName.trim() !== storedOwnerProfile?.ownerName ||
-      ownerForm.idNumber.trim() !== storedOwnerProfile?.idNumber ||
-      ownerForm.ownerRegion.trim() !== storedOwnerProfile?.ownerRegion);
+    (ownerForm.ownerName.trim() !==
+      sanitizeSingleLineInput(storedOwnerProfile?.ownerName || "", FORM_LIMITS.copyrightOwnerNameMaxLength) ||
+      ownerForm.idNumber.trim() !==
+        sanitizeSingleLineInput(storedOwnerProfile?.idNumber || "", FORM_LIMITS.idNumberMaxLength) ||
+      ownerForm.ownerRegion.trim() !==
+        sanitizeSingleLineInput(
+          storedOwnerProfile?.ownerRegion || "",
+          FORM_LIMITS.copyrightOwnerRegionMaxLength,
+        ));
 
   const handleSaveOwnerProfile = async () => {
-    if (!ownerForm.ownerName.trim()) {
-      toast.error("请填写真实姓名");
+    if (isSavingOwnerProfile) {
       return;
     }
 
-    if (!ownerForm.idNumber.trim()) {
-      toast.error("请填写身份证号码");
+    const ownerNameValidation = validateCopyrightOwnerName(ownerForm.ownerName);
+    if (ownerNameValidation.error) {
+      toast.error(ownerNameValidation.error);
       return;
     }
 
-    if (!ownerForm.ownerRegion.trim()) {
-      toast.error("请填写联系地址");
+    const ownerIdValidation = validateCopyrightIdNumber(ownerForm.idNumber);
+    if (ownerIdValidation.error) {
+      toast.error(ownerIdValidation.error);
       return;
     }
 
-    const savedProfile = await saveCopyrightOwnerProfile(ownerForm);
-    setStoredOwnerProfile(savedProfile);
-    setShowOwnerModal(false);
-    toast.success("版权所有者信息已保存在当前设备");
+    const ownerRegionValidation = validateCopyrightRegion(ownerForm.ownerRegion);
+    if (ownerRegionValidation.error) {
+      toast.error(ownerRegionValidation.error);
+      return;
+    }
+
+    setIsSavingOwnerProfile(true);
+    try {
+      const savedProfile = await saveCopyrightOwnerProfile({
+        ownerName: ownerNameValidation.value,
+        idNumber: ownerIdValidation.value,
+        ownerRegion: ownerRegionValidation.value,
+      });
+      setStoredOwnerProfile(savedProfile);
+      setShowOwnerModal(false);
+      toast.success("版权所有者信息已保存在当前设备");
+    } catch (error) {
+      toast.error((error as Error)?.message || "保存失败，请稍后重试");
+    } finally {
+      setIsSavingOwnerProfile(false);
+    }
   };
 
   return (
@@ -243,7 +315,11 @@ export function CopyrightManagement() {
                 type="text"
                 placeholder="搜索音乐标题或描述"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) =>
+                  setSearchQuery(
+                    sanitizeSingleLineInput(e.target.value, 100),
+                  )
+                }
                 className="flex-1 bg-transparent text-sm outline-none"
               />
             </div>
@@ -321,7 +397,7 @@ export function CopyrightManagement() {
                       <div className="flex-1">
                         <div className="flex items-center gap-2 mb-1">
                           <h3 className="text-base font-semibold text-gray-900">
-                            {music.title}
+                            {truncateDisplayText(music.title, 9)}
                           </h3>
                           <div className={`flex items-center gap-1 px-2 py-0.5 rounded-full ${statusMeta.badgeClass}`}>
                             {status === "anchored" ? (
@@ -394,9 +470,9 @@ export function CopyrightManagement() {
                               {statusInfo?.claimTxHash || statusInfo?.txHash ? "链上交易" : "提交时间"}
                             </p>
                             <p className="text-gray-900 break-all">
-                              {statusInfo?.claimTxHash ||
-                                statusInfo?.txHash ||
-                                new Date(statusInfo?.createdAt || music.createdAt).toLocaleDateString("zh-CN")}
+                              {statusInfo?.claimTxHash || statusInfo?.txHash
+                                ? shortHex(statusInfo?.claimTxHash || statusInfo?.txHash)
+                                : new Date(statusInfo?.createdAt || music.createdAt).toLocaleDateString("zh-CN")}
                             </p>
                           </div>
                         </div>
@@ -478,49 +554,58 @@ export function CopyrightManagement() {
               )}
 
               <div>
-                <label className="mb-2 block text-sm text-gray-500">真实姓名</label>
+                <label className="mb-2 block text-sm text-gray-500">名称</label>
                 <input
                   type="text"
                   value={ownerForm.ownerName}
                   onChange={(e) =>
                     setOwnerForm((current) => ({
                       ...current,
-                      ownerName: e.target.value,
+                      ownerName: sanitizeSingleLineInput(
+                        e.target.value,
+                        FORM_LIMITS.copyrightOwnerNameMaxLength,
+                      ),
                     }))
                   }
-                  placeholder="请输入真实姓名"
+                  placeholder="请输入名称"
                   className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none transition-all focus:ring-2 focus:ring-indigo-600"
                 />
               </div>
 
               <div>
-                <label className="mb-2 block text-sm text-gray-500">身份证号码</label>
+                <label className="mb-2 block text-sm text-gray-500">身份证明</label>
                 <input
                   type="text"
                   value={ownerForm.idNumber}
                   onChange={(e) =>
                     setOwnerForm((current) => ({
                       ...current,
-                      idNumber: e.target.value,
+                      idNumber: sanitizeSingleLineInput(
+                        e.target.value,
+                        FORM_LIMITS.idNumberMaxLength,
+                      ),
                     }))
                   }
-                  placeholder="请输入身份证号码"
+                  placeholder="请输入身份证明"
                   className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none transition-all focus:ring-2 focus:ring-indigo-600"
                 />
               </div>
 
               <div>
-                <label className="mb-2 block text-sm text-gray-500">联系地址</label>
+                <label className="mb-2 block text-sm text-gray-500">其他信息</label>
                 <input
                   type="text"
                   value={ownerForm.ownerRegion}
                   onChange={(e) =>
                     setOwnerForm((current) => ({
                       ...current,
-                      ownerRegion: e.target.value,
+                      ownerRegion: sanitizeSingleLineInput(
+                        e.target.value,
+                        FORM_LIMITS.copyrightOwnerRegionMaxLength,
+                      ),
                     }))
                   }
-                  placeholder="请输入联系地址"
+                  placeholder="请输入其他信息"
                   className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none transition-all focus:ring-2 focus:ring-indigo-600"
                 />
               </div>
@@ -536,6 +621,8 @@ export function CopyrightManagement() {
               <button
                 onClick={() => void handleSaveOwnerProfile()}
                 className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-indigo-700"
+                disabled={isSavingOwnerProfile}
+                aria-busy={isSavingOwnerProfile}
               >
                 <Save className="w-4 h-4" />
                 <span>{hasStoredOwnerProfile ? "保存修改" : "立刻填写"}</span>

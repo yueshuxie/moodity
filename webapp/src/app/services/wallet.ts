@@ -32,9 +32,15 @@ export interface WalletInfo {
   createdAt: string;
 }
 
+export interface PluginWalletOption {
+  id: string;
+  name: string;
+}
+
 // Storage keys
-const WALLET_CACHE_KEY = 'gm_wallet_cache';
-const EMBEDDED_WALLET_KEY = 'gm_embedded_wallet_v1';
+const WALLET_CACHE_KEY = "gm_wallet_cache";
+const EMBEDDED_WALLET_KEY = "gm_embedded_wallet_v1";
+const GUEST_WALLET_SCOPE = "guest";
 const WALLETCONNECT_PROJECT_ID = import.meta.env.VITE_WALLETCONNECT_PROJECT_ID || '';
 const WALLETCONNECT_CHAIN_ID = Number(import.meta.env.VITE_WALLETCONNECT_CHAIN_ID || 192);
 const REDMANSION_RPC_URL = import.meta.env.VITE_REDMANSION_RPC_URL || 'https://redmansion.io/srpc';
@@ -165,6 +171,18 @@ interface EmbeddedWalletCache {
   createdAt: string;
 }
 
+function getWalletScope(userId?: string) {
+  return userId || GUEST_WALLET_SCOPE;
+}
+
+function getWalletCacheKey(userId?: string) {
+  return `${WALLET_CACHE_KEY}:${getWalletScope(userId)}`;
+}
+
+function getEmbeddedWalletCacheKey(userId?: string) {
+  return `${EMBEDDED_WALLET_KEY}:${getWalletScope(userId)}`;
+}
+
 /**
  * Check if plugin wallet (MetaMask, etc.) is available
  */
@@ -173,16 +191,20 @@ export function hasPluginWallet(): boolean {
     !!(window as any).ethereum;
 }
 
-/**
- * Get plugin wallet provider
- */
-export function getPluginWalletProvider(): any | null {
-  if (!hasPluginWallet()) return null;
-  return (window as any).ethereum;
+function getRawPluginWalletProviders(): any[] {
+  if (!hasPluginWallet()) return [];
+
+  const ethereum = (window as any).ethereum;
+  const providers = Array.isArray(ethereum?.providers) && ethereum.providers.length > 0
+    ? ethereum.providers
+    : [ethereum];
+
+  return providers.filter((provider, index, array) =>
+    Boolean(provider) && array.indexOf(provider) === index,
+  );
 }
 
-export function getPluginWalletName(): string {
-  const provider = getPluginWalletProvider();
+function resolvePluginWalletName(provider: any): string {
   if (!provider) return 'Wallet App';
   if (provider.isMetaMask) return 'MetaMask';
   if (provider.isOKXWallet || provider.okxwallet) return 'OKX Wallet';
@@ -190,6 +212,44 @@ export function getPluginWalletName(): string {
   if (provider.isTokenPocket) return 'TokenPocket';
   if (provider.isImToken) return 'imToken';
   return 'Wallet App';
+}
+
+function resolvePluginWalletId(provider: any, index: number): string {
+  if (provider?.isMetaMask) return `metamask-${index}`;
+  if (provider?.isOKXWallet || provider?.okxwallet) return `okx-${index}`;
+  if (provider?.isRabby) return `rabby-${index}`;
+  if (provider?.isTokenPocket) return `tokenpocket-${index}`;
+  if (provider?.isImToken) return `imtoken-${index}`;
+  return `wallet-${index}`;
+}
+
+export function listPluginWalletOptions(): PluginWalletOption[] {
+  return getRawPluginWalletProviders().map((provider, index) => ({
+    id: resolvePluginWalletId(provider, index),
+    name: resolvePluginWalletName(provider),
+  }));
+}
+
+/**
+ * Get plugin wallet provider
+ */
+export function getPluginWalletProvider(providerId?: string): any | null {
+  const providers = getRawPluginWalletProviders();
+  if (providers.length === 0) return null;
+
+  if (!providerId) {
+    return providers[0];
+  }
+
+  const matchedIndex = listPluginWalletOptions().findIndex(
+    (option) => option.id === providerId,
+  );
+
+  return matchedIndex >= 0 ? providers[matchedIndex] : providers[0];
+}
+
+export function getPluginWalletName(providerId?: string): string {
+  return resolvePluginWalletName(getPluginWalletProvider(providerId));
 }
 
 export async function detectPluginWalletAvailability(): Promise<boolean> {
@@ -464,6 +524,14 @@ export function getWalletConnectFriendlyError(error: unknown): string {
   }
 
   if (
+    message.toLowerCase().includes('origin not allowed') ||
+    message.toLowerCase().includes('unauthorized: origin not allowed') ||
+    message.toLowerCase().includes('code: 3000')
+  ) {
+    return `WalletConnect 已拒绝当前来源 ${origin}，请在 Project Allowlist 中加入该地址，并等待配置生效后再试。`;
+  }
+
+  if (
     message.toLowerCase().includes('websocket') ||
     message.toLowerCase().includes('relay.walletconnect.org') ||
     message.toLowerCase().includes('socket') ||
@@ -477,6 +545,17 @@ export function getWalletConnectFriendlyError(error: unknown): string {
   }
 
   return '扫码签名连接失败，请稍后重试。';
+}
+
+function isWalletConnectNonRetriableError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error || '');
+  const normalized = message.toLowerCase();
+
+  return (
+    normalized.includes('origin not allowed') ||
+    normalized.includes('unauthorized: origin not allowed') ||
+    normalized.includes('code: 3000')
+  );
 }
 
 function resolveWalletConnectMetadata() {
@@ -557,13 +636,12 @@ export async function connectWalletConnect(
 ): Promise<{ address: string; providerName: string }> {
   const cycleId = ++walletConnectCycleId;
   let lastError: unknown = null;
+  const provider = await getWalletConnectProvider();
 
   for (let attempt = 1; attempt <= WALLETCONNECT_MAX_RETRIES; attempt += 1) {
     if (cycleId !== walletConnectCycleId) {
       throw new Error('扫码签名已取消，请重新发起。');
     }
-
-    const provider = await getWalletConnectProvider();
 
     const existingAccounts = normalizeWalletConnectAccounts(provider.accounts);
     if (provider.session && existingAccounts.length > 0) {
@@ -617,20 +695,24 @@ export async function connectWalletConnect(
     } catch (error) {
       lastError = error;
       const friendlyMessage = getWalletConnectFriendlyError(error);
+      const shouldRetry = !isWalletConnectNonRetriableError(error) && attempt < WALLETCONNECT_MAX_RETRIES;
       await stopWalletConnectProvider(provider);
-      walletConnectProviderPromise = null;
 
       if (cycleId !== walletConnectCycleId) {
         throw new Error('扫码签名已取消，请重新发起。');
       }
 
       onAttemptError?.(
-        attempt < WALLETCONNECT_MAX_RETRIES
+        shouldRetry
           ? `${friendlyMessage}（第 ${attempt} 次失败，正在重试...）`
           : friendlyMessage,
         attempt,
         WALLETCONNECT_MAX_RETRIES,
       );
+
+      if (!shouldRetry) {
+        break;
+      }
     } finally {
       provider.off('display_uri', handleDisplayUri);
     }
@@ -668,8 +750,8 @@ export async function disconnectWalletConnect(): Promise<void> {
 /**
  * Request accounts from plugin wallet
  */
-export async function requestPluginWalletAccounts(): Promise<string[]> {
-  const provider = getPluginWalletProvider();
+export async function requestPluginWalletAccounts(providerId?: string): Promise<string[]> {
+  const provider = getPluginWalletProvider(providerId);
   if (!provider) throw new Error('No plugin wallet found');
 
   try {
@@ -701,9 +783,10 @@ export async function requestPluginWalletAccounts(): Promise<string[]> {
  */
 export async function signWithPluginWallet(
   account: string,
-  challenge: EIP712Challenge
+  challenge: EIP712Challenge,
+  providerId?: string,
 ): Promise<string> {
-  const provider = getPluginWalletProvider();
+  const provider = getPluginWalletProvider(providerId);
   if (!provider) throw new Error('No plugin wallet found');
 
   try {
@@ -720,6 +803,10 @@ export async function signWithPluginWallet(
 
     return signature as string;
   } catch (error) {
+    if (isPluginWalletRejected(error)) {
+      throw new Error('你已取消钱包签名');
+    }
+
     const rawChainId = await provider.request({ method: 'eth_chainId' }).catch(() => null);
     const targetChainId = toChainIdNumber(challenge.domain.chainId);
     if (targetChainId !== null && rawChainId !== null) {
@@ -749,12 +836,23 @@ export async function signWithWalletConnect(
 
   await ensurePluginWalletChain(provider, targetChainId);
 
-  const signature = await provider.request<string>({
-    method: 'eth_signTypedData_v4',
-    params: [getAddress(account as `0x${string}`), JSON.stringify(buildRpcTypedData(challenge))],
-  });
+  try {
+    const signature = await provider.request<string>({
+      method: 'eth_signTypedData_v4',
+      params: [getAddress(account as `0x${string}`), JSON.stringify(buildRpcTypedData(challenge))],
+    });
 
-  return signature;
+    return signature;
+  } catch (error) {
+    const code = getProviderErrorCode(error);
+    const message = getProviderErrorMessage(error).toLowerCase();
+
+    if (code === 4001 || message.includes('user rejected')) {
+      throw new Error('你已取消钱包签名');
+    }
+
+    throw new Error(getWalletConnectFriendlyError(error));
+  }
 }
 
 /**
@@ -844,7 +942,8 @@ export async function decryptVaultPayload(
  */
 export async function saveWalletToCache(
   wallet: WalletInfo,
-  password: string
+  password: string,
+  userId?: string,
 ): Promise<void> {
   // Double encrypt the private key for local storage
   const encryptedPrivateKey = await encryptWithPassword(wallet.account.privateKey, password);
@@ -855,14 +954,17 @@ export async function saveWalletToCache(
     createdAt: wallet.createdAt,
   };
 
-  localStorage.setItem(WALLET_CACHE_KEY, JSON.stringify(cached));
+  localStorage.setItem(getWalletCacheKey(userId), JSON.stringify(cached));
 }
 
 /**
  * Load wallet from local cache
  */
-export async function loadWalletFromCache(password: string): Promise<WalletInfo | null> {
-  const cachedStr = localStorage.getItem(WALLET_CACHE_KEY);
+export async function loadWalletFromCache(
+  password: string,
+  userId?: string,
+): Promise<WalletInfo | null> {
+  const cachedStr = localStorage.getItem(getWalletCacheKey(userId));
   if (!cachedStr) return null;
 
   try {
@@ -886,20 +988,22 @@ export async function loadWalletFromCache(password: string): Promise<WalletInfo 
 /**
  * Clear wallet cache
  */
-export function clearWalletCache(): void {
-  localStorage.removeItem(WALLET_CACHE_KEY);
+export function clearWalletCache(userId?: string): void {
+  localStorage.removeItem(getWalletCacheKey(userId));
 }
 
-export function hasEmbeddedWalletInCache(): boolean {
-  return !!localStorage.getItem(EMBEDDED_WALLET_KEY);
+export function hasEmbeddedWalletInCache(userId?: string): boolean {
+  return !!localStorage.getItem(getEmbeddedWalletCacheKey(userId));
 }
 
-export function clearEmbeddedWalletCache(): void {
-  localStorage.removeItem(EMBEDDED_WALLET_KEY);
+export function clearEmbeddedWalletCache(userId?: string): void {
+  localStorage.removeItem(getEmbeddedWalletCacheKey(userId));
 }
 
-export async function initializeEmbeddedWallet(): Promise<WalletInfo> {
-  const cached = localStorage.getItem(EMBEDDED_WALLET_KEY);
+export async function initializeEmbeddedWallet(
+  userId?: string,
+): Promise<WalletInfo> {
+  const cached = localStorage.getItem(getEmbeddedWalletCacheKey(userId));
 
   if (cached) {
     const parsed = JSON.parse(cached) as EmbeddedWalletCache;
@@ -921,7 +1025,7 @@ export async function initializeEmbeddedWallet(): Promise<WalletInfo> {
     createdAt,
   };
 
-  localStorage.setItem(EMBEDDED_WALLET_KEY, JSON.stringify(payload));
+  localStorage.setItem(getEmbeddedWalletCacheKey(userId), JSON.stringify(payload));
 
   return {
     address: account.address,
@@ -933,8 +1037,8 @@ export async function initializeEmbeddedWallet(): Promise<WalletInfo> {
 /**
  * Check if wallet exists in cache
  */
-export function hasWalletInCache(): boolean {
-  return !!localStorage.getItem(WALLET_CACHE_KEY);
+export function hasWalletInCache(userId?: string): boolean {
+  return !!localStorage.getItem(getWalletCacheKey(userId));
 }
 
 // ==================== Vault API Integration ====================
@@ -991,12 +1095,15 @@ export async function checkVaultStatus(): Promise<boolean> {
  * Auto-generate wallet for new user
  * Called after registration when first signature is needed
  */
-export async function autoGenerateWallet(password: string): Promise<WalletInfo> {
+export async function autoGenerateWallet(
+  password: string,
+  userId?: string,
+): Promise<WalletInfo> {
   const { privateKey, address } = generateWallet();
   const wallet = loadWallet(privateKey);
 
   // Save to local cache
-  await saveWalletToCache(wallet, password);
+  await saveWalletToCache(wallet, password, userId);
 
   // Create vault payload with wallet
   const vaultData: VaultPayload = {
@@ -1021,10 +1128,11 @@ export async function autoGenerateWallet(password: string): Promise<WalletInfo> 
  */
 export async function initializeWallet(
   password: string,
-  autoGenerate: boolean = false
+  autoGenerate: boolean = false,
+  userId?: string,
 ): Promise<WalletInfo | null> {
   // Try local cache first
-  const cachedWallet = await loadWalletFromCache(password);
+  const cachedWallet = await loadWalletFromCache(password, userId);
   if (cachedWallet) return cachedWallet;
 
   // Try server vault
@@ -1033,13 +1141,13 @@ export async function initializeWallet(
     const encryptedPrivateKey: EncryptedPayload = JSON.parse(serverVault.wallet.encryptedPrivateKey);
     const privateKey = await decryptWithPassword(encryptedPrivateKey, password);
     const wallet = loadWallet(privateKey as Hex);
-    await saveWalletToCache(wallet, password);
+    await saveWalletToCache(wallet, password, userId);
     return wallet;
   }
 
   // Auto-generate if requested
   if (autoGenerate) {
-    return await autoGenerateWallet(password);
+    return await autoGenerateWallet(password, userId);
   }
 
   return null;
@@ -1051,14 +1159,15 @@ export async function initializeWallet(
  */
 export async function reencryptWallet(
   oldPassword: string,
-  newPassword: string
+  newPassword: string,
+  userId?: string,
 ): Promise<boolean> {
   // Load with old password
-  const wallet = await loadWalletFromCache(oldPassword);
+  const wallet = await loadWalletFromCache(oldPassword, userId);
   if (!wallet) return false;
 
   // Re-encrypt with new password
-  await saveWalletToCache(wallet, newPassword);
+  await saveWalletToCache(wallet, newPassword, userId);
 
   // Update server vault if exists
   const serverVault = await downloadVault(oldPassword);

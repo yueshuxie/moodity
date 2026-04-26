@@ -186,4 +186,35 @@ export class StorageController {
 
     return res.redirect(302, targetUrl);
   }
+
+  @Public()
+  @Get('proxy')
+  @ApiOperation({
+    summary: '代理获取文件内容',
+    description:
+      '通过服务端代理获取文件内容并直接返回，避免浏览器端 CORS 问题。适用于 html-to-image 等需要直接读取文件数据的场景。',
+  })
+  @ApiResponse({
+    status: 200,
+    description: '文件内容',
+  })
+  @ApiResponse({
+    status: 404,
+    description: '文件不存在',
+  })
+  async proxyFile(
+    @Query('url') url?: string,
+    @Query('key') key?: string,
+    @Res() res?: Response,
+  ) {
+    const result = await this.storageService.getFileBuffer(key, url);
+
+    if (!result) {
+      return res?.status(404).json({ statusCode: 404, message: '文件不存在' });
+    }
+
+    res?.setHeader('Content-Type', result.contentType);
+    res?.setHeader('Cache-Control', 'public, max-age=3600');
+    return res?.send(result.buffer);
+  }
 }

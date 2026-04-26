@@ -1,17 +1,28 @@
 import { motion, AnimatePresence } from "motion/react";
-import { X, Link2, Download, ShieldCheck, Globe } from "lucide-react";
-import { useEffect, useState } from "react";
-import { FrontendMusic } from "../config/adapters";
+import { X, Link2, Download, ShieldCheck, Globe, ImageIcon } from "lucide-react";
+import { useEffect, useState, type MouseEvent } from "react";
+import { FrontendMusic, resolveMusicGradientStyle } from "../config/adapters";
 import { useAuth } from "../contexts/AuthContext";
 import { useNavigate } from "react-router";
-import { copyrightApi, musicApi, MusicCopyrightStatus } from "../services/api";
+import {
+  copyrightApi,
+  isMusicAlreadyPublishedError,
+  musicApi,
+  MusicCopyrightStatus,
+} from "../services/api";
 import {
   getCopyrightStatusMeta,
   resolveCopyrightDisplayStatus,
 } from "../services/copyrightStatus";
-import { extractShareToken, getCurrentPageUrl, normalizeShareUrl } from "../services/share";
+import {
+  buildMusicShareCopyText,
+  buildPublicUrl,
+  extractShareToken,
+  normalizeShareUrl,
+} from "../services/share";
 import { toast } from "sonner";
 import { useCredits } from "../contexts/CreditsContext";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 interface ShareModalProps {
   isOpen: boolean;
@@ -19,6 +30,21 @@ interface ShareModalProps {
   music: FrontendMusic;
   onOpenCardGenerator?: () => void;
   onMusicUpdate?: (updates: Partial<FrontendMusic>) => void;
+}
+
+function truncateText(value: string | null | undefined, maxLength: number) {
+  if (!value) return "";
+  return value.length > maxLength ? `${value.slice(0, maxLength)}...` : value;
+}
+
+let copyrightFlowPrefetchPromise: Promise<unknown> | null = null;
+
+function prefetchCopyrightFlowRoute() {
+  if (!copyrightFlowPrefetchPromise) {
+    copyrightFlowPrefetchPromise = import("../pages/CopyrightFlowRoute").catch(() => undefined);
+  }
+
+  return copyrightFlowPrefetchPromise;
 }
 
 export function ShareModal({
@@ -34,6 +60,8 @@ export function ShareModal({
   const [shareToken, setShareToken] = useState<string | null>(null);
   const [isPreparingShareUrl, setIsPreparingShareUrl] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
+  const [isDownloadConfirmOpen, setIsDownloadConfirmOpen] = useState(false);
+  const [isDownloadingAudio, setIsDownloadingAudio] = useState(false);
   const navigate = useNavigate();
   const { user } = useAuth();
   const { completeFirstShare } = useCredits();
@@ -54,10 +82,22 @@ export function ShareModal({
     setCopied(false);
   }, [music.id, music.shareLink, music.shareToken, isOpen]);
 
+  const stopClickPropagation = (event: MouseEvent) => {
+    event.stopPropagation();
+  };
+
+  const handleCloseClick = (event: MouseEvent) => {
+    event.stopPropagation();
+    onClose();
+  };
+
   useEffect(() => {
     if (!isOpen || !isOwnMusic) return;
 
     let cancelled = false;
+
+    void prefetchCopyrightFlowRoute();
+
     copyrightApi
       .getCopyrightStatus(music.id)
       .then((data) => {
@@ -76,7 +116,22 @@ export function ShareModal({
     };
   }, [isOpen, isOwnMusic, music.id]);
 
-  const shareText = `🎵 ${music.title}\n💭 "${music.description}"\n\n听听我的心情～`;
+  const openCopyrightFlow = () => {
+    navigate(`/copyright/${music.id}`, {
+      state: {
+        musicTitle: music.title,
+        prefetchedStatus: copyrightInfo ?? null,
+      },
+    });
+    onClose();
+  };
+
+  const shareText = (shareUrlValue: string) =>
+    buildMusicShareCopyText({
+      title: music.title,
+      description: music.description,
+      shareUrl: shareUrlValue,
+    });
 
   const copyToClipboard = async (text: string) => {
     try {
@@ -114,9 +169,9 @@ export function ShareModal({
       return normalized;
     }
 
-    const currentPageUrl = getCurrentPageUrl();
-    if (!isOwnMusic && currentPageUrl) {
-      return currentPageUrl;
+    // 非自己的音乐：用音乐详情页地址（公开可访问）
+    if (!isOwnMusic) {
+      return buildPublicUrl(`/music/${music.id}`);
     }
 
     setIsPreparingShareUrl(true);
@@ -147,7 +202,7 @@ export function ShareModal({
   const handleCopyLink = async () => {
     try {
       const resolvedShareUrl = await ensureShareUrl();
-      const copiedSuccessfully = await copyToClipboard(resolvedShareUrl);
+      const copiedSuccessfully = await copyToClipboard(shareText(resolvedShareUrl));
 
       if (!copiedSuccessfully) {
         toast.error("复制失败，请稍后重试");
@@ -166,7 +221,7 @@ export function ShareModal({
   const handleShareWeChat = async () => {
     try {
       const resolvedShareUrl = await ensureShareUrl();
-      const copiedSuccessfully = await copyToClipboard(`${shareText}\n${resolvedShareUrl}`);
+      const copiedSuccessfully = await copyToClipboard(shareText(resolvedShareUrl));
 
       if (copiedSuccessfully) {
         toast.success("已复制分享内容，请在微信中粘贴发送");
@@ -186,7 +241,7 @@ export function ShareModal({
       const resolvedShareUrl = await ensureShareUrl();
       const weiboUrl = `https://service.weibo.com/share/share.php?url=${encodeURIComponent(
         resolvedShareUrl
-      )}&title=${encodeURIComponent(shareText)}`;
+      )}&title=${encodeURIComponent(shareText(resolvedShareUrl))}`;
       window.open(weiboUrl, "_blank");
       onClose();
     } catch (error) {
@@ -227,6 +282,47 @@ export function ShareModal({
     }
   };
 
+  const startAudioDownload = async () => {
+    setIsDownloadingAudio(true);
+    try {
+      const { downloadUrl } = await musicApi.getDownloadUrl(music.id);
+      const link = document.createElement("a");
+      link.href = downloadUrl;
+      link.rel = "noopener noreferrer";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      toast.success("已开始下载音乐");
+      onClose();
+    } catch (error) {
+      console.error("Failed to download audio:", error);
+      toast.error(
+        error instanceof Error ? `下载失败：${error.message}` : "下载失败，请稍后重试",
+      );
+    } finally {
+      setIsDownloadingAudio(false);
+      setIsDownloadConfirmOpen(false);
+    }
+  };
+
+  const handleDownloadAudio = () => {
+    if (!isOwnMusic) {
+      return;
+    }
+
+    if (copyrightStatus === "unclaimed") {
+      setIsDownloadConfirmOpen(true);
+      return;
+    }
+
+    void startAudioDownload();
+  };
+
+  const handleGoProtectBeforeDownload = () => {
+    setIsDownloadConfirmOpen(false);
+    openCopyrightFlow();
+  };
+
   const handleNativeShare = async () => {
     try {
       const resolvedShareUrl = await ensureShareUrl();
@@ -235,7 +331,7 @@ export function ShareModal({
         try {
           await navigator.share({
             title: music.title,
-            text: shareText,
+            text: shareText(resolvedShareUrl),
             url: resolvedShareUrl,
           });
           onClose();
@@ -246,7 +342,7 @@ export function ShareModal({
           }
         }
       } else {
-        const copiedSuccessfully = await copyToClipboard(`${shareText}\n${resolvedShareUrl}`);
+        const copiedSuccessfully = await copyToClipboard(shareText(resolvedShareUrl));
         if (copiedSuccessfully) {
           toast.success("已复制分享内容");
           onClose();
@@ -268,9 +364,12 @@ export function ShareModal({
     }
 
     setIsPublishing(true);
+    let resolvedShareUrl: string | null = null;
+    let resolvedShareToken: string | undefined;
+
     try {
-      const resolvedShareUrl = await ensureShareUrl();
-      const resolvedShareToken =
+      resolvedShareUrl = await ensureShareUrl();
+      resolvedShareToken =
         shareToken ??
         music.shareToken ??
         extractShareToken(resolvedShareUrl);
@@ -284,8 +383,25 @@ export function ShareModal({
       toast.success("已发布到发现广场");
       onClose();
     } catch (error) {
+      if (isMusicAlreadyPublishedError(error)) {
+        onMusicUpdate?.({
+          visibility: "public",
+          shareLink: resolvedShareUrl ?? music.shareLink,
+          shareToken:
+            resolvedShareToken ??
+            shareToken ??
+            music.shareToken ??
+            extractShareToken(resolvedShareUrl ?? music.shareLink),
+        });
+        toast.message("作品已在发现广场，已为你同步最新状态");
+        onClose();
+        return;
+      }
+
       console.error("Failed to publish music:", error);
-      toast.error("发布失败，请稍后重试");
+      toast.error(
+        error instanceof Error ? `发布失败：${error.message}` : "发布失败，请稍后重试",
+      );
     } finally {
       setIsPublishing(false);
     }
@@ -331,7 +447,7 @@ export function ShareModal({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={onClose}
+            onClick={handleCloseClick}
             className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50"
           />
 
@@ -341,13 +457,14 @@ export function ShareModal({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 100 }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
+            onClick={stopClickPropagation}
             className="fixed bottom-0 left-0 right-0 bg-white rounded-t-3xl z-50 max-w-lg mx-auto"
           >
             {/* Header */}
             <div className="flex items-center justify-between p-6 border-b border-gray-200">
               <h3 className="text-lg font-semibold text-gray-900">分享音乐</h3>
               <button
-                onClick={onClose}
+                onClick={handleCloseClick}
                 className="w-8 h-8 bg-gray-100 rounded-full flex items-center justify-center hover:bg-gray-200 transition-colors"
               >
                 <X className="w-5 h-5 text-gray-600" />
@@ -356,13 +473,19 @@ export function ShareModal({
 
             {/* Music Preview */}
             <div
-              className={`mx-6 mt-4 p-4 rounded-2xl bg-gradient-to-br ${music.emotionColor}`}
+              className="mx-6 mt-4 p-4 rounded-2xl"
+              style={resolveMusicGradientStyle({
+                moodSceneId: music.moodSceneId,
+                emotionType: music.emotionType,
+                themeConfig: music.themeConfig,
+                tags: music.tags,
+              })}
             >
               <p className="text-white text-sm font-medium mb-1">
-                🎵 {music.title}
+                🎵 {truncateText(music.title, 9)}
               </p>
               <p className="text-white/90 text-xs mb-2">
-                💭 "{music.description}"
+                💭 "{truncateText(music.description, 18)}"
               </p>
               <div className="flex gap-2">
                 {music.tags.slice(0, 3).map((tag) => (
@@ -380,7 +503,10 @@ export function ShareModal({
             {isOwnMusic && (
               <div className="mx-6 mt-3">
                 {copyrightStatus === "anchored" ? (
-                  <div className="flex items-center gap-2 p-3 bg-emerald-50 border border-emerald-200 rounded-xl">
+                  <div
+                    onClick={openCopyrightFlow}
+                    className="flex items-center gap-2 p-3 bg-emerald-50 border border-emerald-200 rounded-xl cursor-pointer transition-colors hover:bg-emerald-100/80"
+                  >
                     <div className="w-8 h-8 bg-emerald-100 rounded-lg flex items-center justify-center flex-shrink-0">
                       <ShieldCheck className="w-5 h-5 text-emerald-600" />
                     </div>
@@ -393,14 +519,9 @@ export function ShareModal({
                       </p>
                     </div>
                     <button
-                      onClick={() => {
-                        navigate(`/copyright/${music.id}`, {
-                          state: {
-                            musicTitle: music.title,
-                            prefetchedStatus: copyrightInfo ?? null,
-                          },
-                        });
-                        onClose();
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openCopyrightFlow();
                       }}
                       className="text-xs text-emerald-600 hover:text-emerald-700 font-medium whitespace-nowrap"
                     >
@@ -408,7 +529,10 @@ export function ShareModal({
                     </button>
                   </div>
                 ) : copyrightStatus === "claimed" || copyrightStatus === "processing" ? (
-                  <div className="flex items-center gap-2 p-3 bg-indigo-50 border border-indigo-200 rounded-xl">
+                  <div
+                    onClick={openCopyrightFlow}
+                    className="flex items-center gap-2 p-3 bg-indigo-50 border border-indigo-200 rounded-xl cursor-pointer transition-colors hover:bg-indigo-100/80"
+                  >
                     <div className="w-8 h-8 bg-indigo-100 rounded-lg flex items-center justify-center flex-shrink-0">
                       <ShieldCheck className="w-5 h-5 text-indigo-600" />
                     </div>
@@ -421,9 +545,9 @@ export function ShareModal({
                       </p>
                     </div>
                     <button
-                      onClick={() => {
-                        navigate(`/copyright/${music.id}`);
-                        onClose();
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openCopyrightFlow();
                       }}
                       className="text-xs text-indigo-600 hover:text-indigo-700 font-medium whitespace-nowrap"
                     >
@@ -431,7 +555,10 @@ export function ShareModal({
                     </button>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2 p-3 bg-orange-50 border border-orange-200 rounded-xl">
+                  <div
+                    onClick={openCopyrightFlow}
+                    className="flex items-center gap-2 p-3 bg-orange-50 border border-orange-200 rounded-xl cursor-pointer transition-colors hover:bg-orange-100/80"
+                  >
                     <div className="w-8 h-8 bg-orange-100 rounded-lg flex items-center justify-center flex-shrink-0">
                       <ShieldCheck className="w-5 h-5 text-orange-600" />
                     </div>
@@ -444,9 +571,9 @@ export function ShareModal({
                       </p>
                     </div>
                     <button
-                      onClick={() => {
-                        navigate(`/copyright/${music.id}`);
-                        onClose();
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openCopyrightFlow();
                       }}
                       className="text-xs text-orange-600 hover:text-orange-700 font-medium whitespace-nowrap"
                     >
@@ -483,7 +610,8 @@ export function ShareModal({
                 {isOwnMusic && (
                   <button
                     onClick={handleShareToDiscover}
-                    className="w-full flex items-center justify-between p-4 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl hover:from-blue-100 hover:to-indigo-100 transition-all group"
+                    disabled={isPublishing}
+                    className="w-full flex items-center justify-between p-4 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl hover:from-blue-100 hover:to-indigo-100 transition-all group disabled:opacity-70 disabled:cursor-not-allowed"
                   >
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
@@ -505,6 +633,26 @@ export function ShareModal({
                     )}
                   </button>
                 )}
+
+                {/* Download Card */}
+                <button
+                  onClick={handleDownloadCard}
+                  className="w-full flex items-center justify-between p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors group"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 bg-purple-100 rounded-lg flex items-center justify-center">
+                      <ImageIcon className="w-5 h-5 text-purple-600" />
+                    </div>
+                    <div className="text-left">
+                      <p className="text-sm font-medium text-gray-900">
+                        生成分享卡片
+                      </p>
+                      <p className="text-xs text-gray-500">
+                        保存精美海报到相册
+                      </p>
+                    </div>
+                  </div>
+                </button>
 
                 {/* Copy Link */}
                 <button
@@ -533,31 +681,43 @@ export function ShareModal({
                   )}
                 </button>
 
-                {/* Download Card */}
-                <button
-                  onClick={handleDownloadCard}
-                  className="w-full flex items-center justify-between p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-purple-100 rounded-lg flex items-center justify-center">
-                      <Download className="w-5 h-5 text-purple-600" />
+                {isOwnMusic && (
+                  <button
+                    onClick={handleDownloadAudio}
+                    disabled={isDownloadingAudio}
+                    className="w-full flex items-center justify-between p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors group disabled:opacity-70 disabled:cursor-not-allowed"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 bg-emerald-100 rounded-lg flex items-center justify-center">
+                        <Download className="w-5 h-5 text-emerald-600" />
+                      </div>
+                      <div className="text-left">
+                        <p className="text-sm font-medium text-gray-900">
+                          {isDownloadingAudio ? "正在准备下载..." : "下载 MP3"}
+                        </p>
+                        <p className="text-xs text-gray-500">仅下载自己的音乐文件</p>
+                      </div>
                     </div>
-                    <div className="text-left">
-                      <p className="text-sm font-medium text-gray-900">
-                        生成分享卡片
-                      </p>
-                      <p className="text-xs text-gray-500">
-                        保存精美海报到相册
-                      </p>
-                    </div>
-                  </div>
-                </button>
+                  </button>
+                )}
               </div>
             </div>
 
             {/* Bottom Safe Area */}
             <div className="h-8" />
           </motion.div>
+
+          <ConfirmDialog
+            open={isDownloadConfirmOpen}
+            onOpenChange={setIsDownloadConfirmOpen}
+            title="建议先完成版权保护"
+            description="下载不会被拦截，但建议先为这首音乐生成版权声明，再对外传播或保存备份。"
+            confirmLabel="直接下载"
+            cancelLabel="先去保护"
+            isLoading={isDownloadingAudio}
+            onCancel={handleGoProtectBeforeDownload}
+            onConfirm={startAudioDownload}
+          />
         </>
       )}
     </AnimatePresence>
