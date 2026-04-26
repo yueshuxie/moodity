@@ -7,6 +7,7 @@ import { MusicService } from '../modules/music/music.service';
 import { CreditsService } from '../modules/credits/credits.service';
 import { StorageService } from '../modules/storage/storage.service';
 import { PresetResolverService } from '../modules/music/services/preset-resolver.service';
+import { MoodSceneCatalogService } from '../modules/music/services/mood-scene-catalog.service';
 import {
   User,
   Music,
@@ -43,6 +44,9 @@ describe('MusicService', () => {
   let userStore: Map<string, User>;
   let favoriteStore: Map<string, MusicFavorite>;
   let resonanceStore: Map<string, MusicResonance>;
+  let mockConfigService: {
+    get: jest.Mock;
+  };
 
   beforeEach(async () => {
     // Reset stores and mocks
@@ -123,7 +127,7 @@ describe('MusicService', () => {
         }),
       ),
     };
-    const mockConfigService = {
+    mockConfigService = {
       get: jest.fn().mockImplementation((key: string, defaultValue?: any) => {
         if (key === 'MUSIC_PROVIDER') {
           return 'mock';
@@ -150,6 +154,9 @@ describe('MusicService', () => {
         advancedConfig: dto.advancedConfig,
         resolvedConfig: dto.advancedConfig ?? {},
       })),
+    };
+    const mockMoodSceneCatalogService = {
+      resolveMoodScene: jest.fn().mockResolvedValue(null),
     };
 
     jest.clearAllMocks();
@@ -208,6 +215,10 @@ describe('MusicService', () => {
         {
           provide: PresetResolverService,
           useValue: mockPresetResolverService,
+        },
+        {
+          provide: MoodSceneCatalogService,
+          useValue: mockMoodSceneCatalogService,
         },
       ],
     }).compile();
@@ -334,6 +345,28 @@ describe('MusicService', () => {
 
         const updatedMusic = musicStore.get(music.id);
         expect(updatedMusic?.visibility).toBe(MusicVisibility.SHARED);
+      });
+
+      it('should use preview share url when SHARE_BASE_URL is configured', async () => {
+        mockConfigService.get.mockImplementation((key: string, defaultValue?: any) => {
+          if (key === 'MUSIC_PROVIDER') {
+            return 'mock';
+          }
+          if (key === 'SHARE_BASE_URL') {
+            return 'https://share.example.com';
+          }
+          return defaultValue;
+        });
+
+        const user = createTestUser();
+        const music = createTestMusic(user, {
+          visibility: MusicVisibility.PRIVATE,
+        });
+        musicStore.set(music.id, music);
+
+        const result = await musicService.createShareLink(music.id, user.id);
+
+        expect(result.shareUrl).toMatch(/^https:\/\/share\.example\.com\/s\/.+/);
       });
     });
 
