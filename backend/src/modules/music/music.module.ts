@@ -2,10 +2,14 @@ import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BullModule } from '@nestjs/bullmq';
 import { MusicController } from './music.controller';
+import { ShareMetadataController } from './share-metadata.controller';
+import { SharePreviewController } from './share-preview.controller';
 import { MusicService } from './music.service';
+import { SharePreviewService } from './share-preview.service';
 import { MoodSceneCatalogService } from './services/mood-scene-catalog.service';
 import { PresetCatalogService } from './services/preset-catalog.service';
 import { PresetResolverService } from './services/preset-resolver.service';
+import { WeatherService } from './services/weather.service';
 import { Music } from './entities/music.entity';
 import { MusicVisibilityHistory } from './entities/music-visibility-history.entity';
 import { MusicShareLink } from './entities/music-share-link.entity';
@@ -43,8 +47,22 @@ import { StorageModule } from '../storage/storage.module';
     forwardRef(() => CreditsModule),
     StorageModule,
   ],
-  controllers: [MusicController],
-  providers: [MusicService, PresetCatalogService, MoodSceneCatalogService, PresetResolverService],
-  exports: [MusicService, PresetCatalogService, MoodSceneCatalogService, PresetResolverService],
+  controllers: [MusicController, SharePreviewController, ShareMetadataController],
+  providers: [
+    MusicService,
+    SharePreviewService,
+    PresetCatalogService,
+    MoodSceneCatalogService,
+    PresetResolverService,
+    WeatherService,
+  ],
+  exports: [
+    MusicService,
+    SharePreviewService,
+    PresetCatalogService,
+    MoodSceneCatalogService,
+    PresetResolverService,
+    WeatherService,
+  ],
 })
 export class MusicModule {}

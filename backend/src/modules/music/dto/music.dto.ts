@@ -12,6 +12,7 @@ import {
   MaxLength,
   ArrayMaxSize,
   ValidateNested,
+  MinLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -36,6 +37,15 @@ class MusicAdvancedConfigDto {
   @ArrayMaxSize(10)
   @IsString({ each: true })
   instruments?: string[];
+
+  @ApiPropertyOptional({
+    description: '声音表现/人声方式',
+    example: 'rap',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  vocalStyle?: string;
 
   @ApiPropertyOptional({
     description: '节奏',
@@ -303,7 +313,7 @@ export class CreateMusicGenerationDto {
   @ApiPropertyOptional({
     enum: Object.values(EmotionType),
     example: EmotionType.HAPPY,
-    description: '情绪标签：happy-快乐, sad-悲伤, calm-平静, energetic-充满活力, romantic-浪漫, melancholy-忧郁, hopeful-充满希望, anxious-焦虑'
+    description: '情绪标签：happy-快乐, sad-孤独, calm-平静, energetic-兴奋, romantic-思念, melancholy-失眠, hopeful-治愈, anxious-焦虑, angry-愤怒, confident-自信, passionate-热血, heartbroken-伤心, relieved-释然, nostalgic-怀旧, sweet-甜蜜, dark-暗黑, broken-破碎感'
   })
   @IsOptional()
   @IsEnum(EmotionType)
@@ -311,11 +321,13 @@ export class CreateMusicGenerationDto {
 
   @ApiPropertyOptional({
     enum: Object.values(ScenePreset),
-    example: ScenePreset.COFFEE_SHOP,
-    description: '场景预设：coffee_shop-咖啡厅, work_focus-工作专注, sleep-助眠, workout-运动, meditation-冥想'
+    example: ScenePreset.SHORT_VIDEO,
+    description:
+      '使用场景预设：self_listening-自己听听, social_post-发朋友圈, send_to_someone-发给某个人, short_video-短视频配乐, live_voiceover-直播/口播垫乐, cafe_restaurant-咖啡厅/餐厅, store_bgm-店铺/商场背景, fitness_running-运动/健身, bar_dj-派对/DJ/现场, brand_event-品牌/活动宣传, street_square-街头/广场。'
   })
   @IsOptional()
-  @IsEnum(ScenePreset)
+  @IsString()
+  @MaxLength(64)
   scenePreset?: string;
 
   @ApiPropertyOptional({
@@ -323,6 +335,7 @@ export class CreateMusicGenerationDto {
     example: {
       style: 'pop',
       instruments: ['piano', 'guitar'],
+      vocalStyle: 'female',
       tempo: 'medium',
       duration: 180,
       lyrics: '夜色慢慢落下，城市灯火亮起',
@@ -357,13 +370,13 @@ export class MusicQueryDto {
   type?: 'discover' | 'my' | 'favorites';
 
   @ApiPropertyOptional({
-    enum: ['hot', 'latest', 'resonance'],
+    enum: ['recommended', 'hot', 'latest', 'resonance'],
     default: 'hot',
-    description: '排序方式：hot-按热度，latest-按最新，resonance-按共鸣数'
+    description: '排序方式：recommended-按推荐分数，hot-按播放量，latest-按最新，resonance-按共鸣数'
   })
   @IsOptional()
-  @IsEnum(['hot', 'latest', 'resonance'])
-  sort?: 'hot' | 'latest' | 'resonance';
+  @IsEnum(['recommended', 'hot', 'latest', 'resonance'])
+  sort?: 'recommended' | 'hot' | 'latest' | 'resonance';
 
   @ApiPropertyOptional({
     example: 'happy',
@@ -410,6 +423,14 @@ export class MusicQueryDto {
   @Min(1)
   @Max(100)
   pageSize?: number;
+
+  @ApiPropertyOptional({
+    description: '按作者ID筛选音乐列表',
+    example: '550e8400-e29b-41d4-a716-446655440000',
+  })
+  @IsOptional()
+  @IsString()
+  authorId?: string;
 }
 
 export class UpdateVisibilityDto {
@@ -429,4 +450,15 @@ export class CreateShareLinkDto {
   })
   @IsOptional()
   sourceStatsEnabled?: boolean;
+}
+
+export class ReportMusicPlayDto {
+  @ApiPropertyOptional({
+    description: '分享令牌（播放共享/私密分享内容时需要）',
+    example: 'abc123xyz',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  shareToken?: string;
 }

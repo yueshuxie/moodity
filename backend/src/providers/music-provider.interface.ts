@@ -7,6 +7,7 @@ export interface MusicGenerationConfig {
   scenePreset?: string;
   style?: string;
   instruments?: string[];
+  vocalStyle?: string;
   tempo?: 'slow' | 'medium' | 'fast';
   duration?: number; // 秒
   bpm?: number;
@@ -43,12 +44,37 @@ export interface MusicGenerationConfig {
   audioFormat?: 'mp3' | 'wav';
 }
 
+export interface AITextModelInput {
+  provider: string;
+  systemPrompt: string;
+  userPrompt: string;
+}
+
+export interface MinimaxLLMPackageOutput {
+  prompts: string;
+  tags?: string;
+  lyrics: string;
+}
+
+export interface MusicGenerationAIInputs {
+  llmPackageInput?: AITextModelInput | null;
+  llmPackageOutput?: MinimaxLLMPackageOutput | null;
+  // legacy fields kept for backwards-compatible admin rendering of historical jobs
+  promptOptimizationLlmInput?: AITextModelInput | null;
+  lyricsGenerationLlmInput?: AITextModelInput | null;
+  minimaxFinalInput?: {
+    prompt: string;
+    lyrics: string;
+  } | null;
+}
+
 /**
  * AI 音乐生成结果
  */
 export interface MusicGenerationResult {
   success: boolean;
   provider: string;
+  generationPrompt?: string;
   audioBuffer?: Buffer;
   format?: string; // mp3, wav, etc.
   mimeType?: string;
@@ -59,6 +85,7 @@ export interface MusicGenerationResult {
   tags?: string[];
   cost?: number;
   rawResponse?: any;
+  aiInputs?: MusicGenerationAIInputs;
   error?: string;
 }
 

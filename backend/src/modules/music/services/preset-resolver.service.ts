@@ -8,6 +8,7 @@ import {
   getDefaultPresetOptionSeeds,
   PresetOptionCategory,
 } from '../../../common/constants/preset.constants';
+import { normalizeScenePresetCode } from '../../../common/constants/emotion.constants';
 
 type ResolvedAdvancedConfig = NonNullable<CreateMusicGenerationDto['advancedConfig']>;
 
@@ -92,6 +93,7 @@ export class PresetResolverService {
       'advancedConfig.instruments',
       presetLookup,
     );
+    resolvedAdvancedConfig.vocalStyle = this.normalizeLooseString(advancedConfig.vocalStyle);
     resolvedAdvancedConfig.key = this.normalizeLooseString(advancedConfig.key);
     resolvedAdvancedConfig.mode = this.normalizeMode(advancedConfig.mode);
     resolvedAdvancedConfig.activity = this.normalizeLooseString(advancedConfig.activity);
@@ -206,12 +208,16 @@ export class PresetResolverService {
       return undefined;
     }
 
-    const normalized = value.trim().toLowerCase().replace(/\s+/g, '_');
-    if (!presetLookup[category].has(normalized)) {
+    const normalized = value.trim().toLowerCase().replace(/[\s-]+/g, '_');
+    const effectiveValue =
+      category === PresetOptionCategory.SCENE
+        ? normalizeScenePresetCode(value) || normalized
+        : normalized;
+    if (!presetLookup[category].has(effectiveValue)) {
       throw new BadRequestException(`${fieldName} 无效或未启用：${value}`);
     }
 
-    return normalized;
+    return effectiveValue;
   }
 
   private normalizeMultiValue(
@@ -255,6 +261,7 @@ export class PresetResolverService {
         activity: this.normalizeLooseString(this.readString(defaults.activity)),
         location: this.normalizeLooseString(this.readString(defaults.location)),
         lyricLanguage: this.normalizeLyricLanguage(this.readString(defaults.lyricLanguage)),
+        vocalStyle: this.normalizeLooseString(this.readString(defaults.vocalStyle)),
       }) || {},
     };
   }

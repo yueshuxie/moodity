@@ -13,6 +13,7 @@ import { LLMService } from './llm/llm.service';
 export class SunoProvider implements IMusicProvider {
   readonly name = 'suno';
   private readonly logger = new Logger(SunoProvider.name);
+  private readonly jobPromptMap = new Map<string, string>();
 
   private readonly apiKey: string;
   private readonly baseUrl: string;
@@ -46,7 +47,11 @@ export class SunoProvider implements IMusicProvider {
     }
 
     const data = await response.json();
-    return data.id || data.jobId;
+    const jobId = data.id || data.jobId;
+    if (jobId && config.prompt) {
+      this.jobPromptMap.set(String(jobId), config.prompt);
+    }
+    return jobId;
   }
 
   async getGenerationStatus(jobId: string): Promise<GenerationStatus> {
@@ -78,7 +83,7 @@ export class SunoProvider implements IMusicProvider {
       status: statusMap[data.status] || 'pending',
       progress: data.progress || 0,
       result: data.status === 'complete' || data.status === 'completed'
-        ? await this.mapSunoResult(data)
+        ? await this.mapSunoResult(String(jobId), data)
         : undefined,
       error: data.error || data.errorMessage,
     };
@@ -151,6 +156,7 @@ export class SunoProvider implements IMusicProvider {
       config,
       'suno',
     );
+    config.prompt = prompt;
 
     return {
       prompt,
@@ -163,25 +169,32 @@ export class SunoProvider implements IMusicProvider {
     };
   }
 
-  private async mapSunoResult(data: any): Promise<MusicGenerationResult> {
-    // 下载音频文件
+  private async mapSunoResult(
+    jobId: string,
+    data: any,
+  ): Promise<MusicGenerationResult> {
     let audioBuffer: Buffer | undefined;
-
     if (data.audio_url) {
       const audioResponse = await fetch(data.audio_url);
       const arrayBuffer = await audioResponse.arrayBuffer();
       audioBuffer = Buffer.from(arrayBuffer);
     }
 
+    const storedPrompt = jobId ? this.jobPromptMap.get(jobId) : undefined;
+    if (jobId) {
+      this.jobPromptMap.delete(jobId);
+    }
+
     return {
       success: true,
       provider: this.name,
+      generationPrompt: data.prompt || storedPrompt,
       audioBuffer,
       format: 'mp3',
       mimeType: 'audio/mpeg',
       duration: data.duration || 30,
-      title: data.title || data.prompt?.slice(0, 50),
-      description: data.prompt,
+      title: data.title || data.prompt?.slice(0, 50) || storedPrompt?.slice(0, 50),
+      description: data.prompt || storedPrompt,
       tags: data.tags || [],
       cost: this.estimateCost({ prompt: '', duration: data.duration }),
       rawResponse: data,

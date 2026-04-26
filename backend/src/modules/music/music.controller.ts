@@ -29,6 +29,7 @@ import {
   UpdateVisibilityDto,
   MusicQueryDto,
   CreateShareLinkDto,
+  ReportMusicPlayDto,
 } from './dto/music.dto';
 import {
   EmotionMetadataListResponseDto,
@@ -37,10 +38,13 @@ import {
   MusicInfoDto,
   MusicListResponseDto,
   ShareLinkResponseDto,
+  PlayReportResponseDto,
+  DownloadUrlResponseDto,
   MessageResponseDto,
   PaginationMetaDto,
   PresetsMetadataResponseDto,
   SceneMetadataListResponseDto,
+  WeatherContextResponseDto,
 } from '../../common/dto/response.dto';
 import { EmotionType, ScenePreset } from '../../common/constants/emotion.constants';
 import { SupportedLocale } from '../../common/constants/locale.constants';
@@ -48,6 +52,7 @@ import { MoodSceneCatalogService } from './services/mood-scene-catalog.service';
 import { PresetCatalogService } from './services/preset-catalog.service';
 import { RateLimit } from '../../common/decorators/rate-limit.decorator';
 import { RateLimitGuard } from '../../common/guards/rate-limit.guard';
+import { WeatherService } from './services/weather.service';
 
 @ApiTags('音乐')
 @Controller('')
@@ -56,6 +61,7 @@ export class MusicController {
     private readonly musicService: MusicService,
     private readonly presetCatalogService: PresetCatalogService,
     private readonly moodSceneCatalogService: MoodSceneCatalogService,
+    private readonly weatherService: WeatherService,
   ) {}
 
   // ==================== 多语言元数据 ====================
@@ -182,6 +188,57 @@ export class MusicController {
     return this.moodSceneCatalogService.getMoodScenesMetadata(locale);
   }
 
+  @Get('meta/weather')
+  @Public()
+  @ApiOperation({
+    summary: '获取当前天气上下文',
+    description: '基于经纬度返回可直接注入生成参数的环境上下文（天气/时段/定位名）。',
+  })
+  @ApiQuery({
+    name: 'lat',
+    required: true,
+    type: Number,
+    example: 22.543096,
+    description: '纬度',
+  })
+  @ApiQuery({
+    name: 'lon',
+    required: true,
+    type: Number,
+    example: 114.057868,
+    description: '经度',
+  })
+  @ApiQuery({
+    name: 'lang',
+    required: false,
+    enum: ['zh', 'en'],
+    description: '语言，影响时段/文字展示',
+  })
+  @ApiQuery({
+    name: 'provider',
+    required: false,
+    enum: ['auto', 'weatherapi', 'openweather'],
+    description: '指定天气源（空默认按 WEATHER_PROVIDER 配置）',
+  })
+  @ApiResponse({
+    status: 200,
+    description: '获取成功',
+    type: WeatherContextResponseDto,
+  })
+  async getWeatherContext(
+    @Query('lat') lat: number,
+    @Query('lon') lon: number,
+    @Query('lang') lang: SupportedLocale = 'en',
+    @Query('provider') provider?: 'auto' | 'weatherapi' | 'openweather',
+  ): Promise<WeatherContextResponseDto> {
+    const targetLang = lang === 'en' ? 'en' : 'zh';
+    return this.weatherService.getWeatherContext(
+      { lat, lon, lang: targetLang },
+      targetLang,
+      provider || 'auto',
+    );
+  }
+
   // ==================== 音乐生成 ====================
 
   @Post('music-generations')
@@ -277,7 +334,7 @@ export class MusicController {
   @Public()
   @ApiOperation({
     summary: '获取音乐列表',
-    description: '获取音乐列表，支持多种查询方式：发现页（discover）、我的音乐（my）、收藏（favorites）。支持按热门、最新、共鸣数排序。'
+    description: '获取音乐列表，支持多种查询方式：发现页（discover）、我的音乐（my）、收藏（favorites）。支持按推荐、热门、最新、共鸣数排序。'
   })
   @ApiQuery({
     name: 'type',
@@ -289,8 +346,8 @@ export class MusicController {
   @ApiQuery({
     name: 'sort',
     required: false,
-    enum: ['hot', 'latest', 'resonance'],
-    description: '排序方式：hot-按热度（播放+收藏），latest-按时间，resonance-按共鸣数',
+    enum: ['recommended', 'hot', 'latest', 'resonance'],
+    description: '排序方式：recommended-按推荐分数（播放+共鸣+收藏+新鲜度衰减），hot-按播放量，latest-按时间，resonance-按共鸣数',
     example: 'hot'
   })
   @ApiQuery({
@@ -326,6 +383,12 @@ export class MusicController {
     description: '响应语言，优先于 Accept-Language 请求头',
     example: 'en',
   })
+  @ApiQuery({
+    name: 'authorId',
+    required: false,
+    description: '按作者ID筛选音乐列表',
+    example: '550e8400-e29b-41d4-a716-446655440000',
+  })
   @ApiHeader({
     name: 'Accept-Language',
     required: false,
@@ -345,8 +408,8 @@ export class MusicController {
           tags: ['happy', '快乐', '阳光', '午后'],
           emotionType: EmotionType.HAPPY,
           emotionLabel: '快乐',
-          scenePreset: ScenePreset.COFFEE_SHOP,
-          sceneLabel: '咖啡厅',
+          scenePreset: ScenePreset.CAFE_RESTAURANT,
+          sceneLabel: '咖啡厅/餐厅',
           style: 'pop',
           themeConfig: {
             themeId: 'emotion-happy',
@@ -432,13 +495,13 @@ export class MusicController {
       tags: ['happy', '快乐', '阳光', '午后'],
       emotionType: EmotionType.HAPPY,
       emotionLabel: '快乐',
-      scenePreset: ScenePreset.COFFEE_SHOP,
-      sceneLabel: '咖啡厅',
+      scenePreset: ScenePreset.CAFE_RESTAURANT,
+      sceneLabel: '咖啡厅/餐厅',
       style: 'pop',
       moodSceneId: '0d4067e8-d1d5-434c-bb5f-c19a2dbc883d',
       generationConfig: {
         emotionTag: 'happy',
-        scenePreset: 'coffee_shop',
+        scenePreset: 'cafe_restaurant',
         style: 'pop',
         instruments: ['piano', 'drums'],
         tempo: 'medium',
@@ -446,7 +509,7 @@ export class MusicController {
         weather: 'sunny',
         timeOfDay: 'afternoon',
         activity: 'working',
-        location: 'coffee_shop',
+        location: 'cafe_restaurant',
         lyricLanguage: 'en',
       },
       themeConfig: {
@@ -499,6 +562,76 @@ export class MusicController {
     @Query('shareToken') shareToken?: string,
   ) {
     return this.musicService.getMusicById(musicId, user?.id, shareToken, locale);
+  }
+
+  @Get('musics/:id/download')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: '获取音乐下载地址',
+    description: '仅允许创作者下载自己的音乐文件。返回一个短时效下载地址，浏览器将直接连接对象存储下载文件。',
+  })
+  @ApiParam({
+    name: 'id',
+    description: '音乐 ID',
+    example: '550e8400-e29b-41d4-a716-446655440000',
+    type: 'string',
+    format: 'uuid',
+  })
+  @ApiResponse({
+    status: 200,
+    description: '获取成功',
+    type: DownloadUrlResponseDto,
+  })
+  @ApiResponse({
+    status: 403,
+    description: '只能下载自己的音乐',
+  })
+  @ApiResponse({
+    status: 404,
+    description: '音乐不存在',
+  })
+  async getMusicDownloadUrl(
+    @Param('id', ParseUUIDPipe) musicId: string,
+    @CurrentUser() user: CurrentUserData,
+  ) {
+    return this.musicService.getMusicDownloadUrl(musicId, user.id);
+  }
+
+  @Post('musics/:id/play')
+  @Public()
+  @RateLimit(30, 60)
+  @UseGuards(RateLimitGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: '上报一次有效播放',
+    description: '当前端确认用户已开始有效播放后调用。对公开音乐开放；共享音乐可通过 shareToken 上报。',
+  })
+  @ApiParam({
+    name: 'id',
+    description: '音乐 ID',
+    example: '550e8400-e29b-41d4-a716-446655440000',
+    type: 'string',
+    format: 'uuid',
+  })
+  @ApiResponse({
+    status: 200,
+    description: '播放已记录',
+    type: PlayReportResponseDto,
+  })
+  @ApiResponse({
+    status: 403,
+    description: '无权访问此音乐',
+  })
+  @ApiResponse({
+    status: 404,
+    description: '音乐不存在',
+  })
+  async reportMusicPlay(
+    @Param('id', ParseUUIDPipe) musicId: string,
+    @Body() body: ReportMusicPlayDto,
+    @CurrentUser() user: CurrentUserData | undefined,
+  ) {
+    return this.musicService.reportMusicPlay(musicId, body, user?.id);
   }
 
   @Delete('musics/:id')
@@ -753,8 +886,8 @@ export class MusicController {
       tags: ['happy', '快乐', '阳光', '午后'],
       emotionType: EmotionType.HAPPY,
       emotionLabel: '快乐',
-      scenePreset: ScenePreset.COFFEE_SHOP,
-      sceneLabel: '咖啡厅',
+      scenePreset: ScenePreset.CAFE_RESTAURANT,
+      sceneLabel: '咖啡厅/餐厅',
       style: 'pop',
       themeConfig: {
         themeId: 'emotion-happy',

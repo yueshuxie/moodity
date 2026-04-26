@@ -33,18 +33,6 @@ export class OpenAILLMProvider extends BaseLLMProvider {
     return !!this.apiKey;
   }
 
-  async generateLyrics(theme: string, style: string, emotion: string): Promise<string> {
-    if (!this.isAvailable()) {
-      throw new Error('OpenAI API key not configured');
-    }
-
-    const systemPrompt = this.buildLyricsSystemPrompt();
-    const userPrompt = `Theme: ${theme}\nStyle: ${style}\nEmotion: ${emotion}\n\nPlease create lyrics:`;
-
-    const response = await this.callLLM(systemPrompt, userPrompt);
-    return response.content.trim();
-  }
-
   protected async callLLM(systemPrompt: string, userPrompt: string): Promise<{ content: string }> {
     const response = await this.client.post(
       '/chat/completions',
@@ -68,16 +56,6 @@ export class OpenAILLMProvider extends BaseLLMProvider {
     return {
       content: data.choices[0]?.message?.content || '',
     };
-  }
-
-  private buildLyricsSystemPrompt(): string {
-    return `You are a professional songwriter. Create lyrics based on the given theme, style, and emotion.
-
-## Requirements
-1. Lyrics should rhyme and have rhythm
-2. Include Verse and Chorus structure
-3. Beautiful and meaningful language
-4. Appropriate length for a 3-4 minute song`;
   }
 
 }

@@ -7,6 +7,7 @@ import { UdioProvider } from './udio.provider';
 import { MinimaxProvider } from './minimax.provider';
 import { AceStepProvider } from './ace-step.provider';
 import { MockProvider } from './mock.provider';
+import { ResendMailService } from './resend-mail.service';
 import { PromptBuilderService } from '../modules/music/services/prompt-builder.service';
 import { LLMModule } from './llm/llm.module';
 
@@ -20,6 +21,7 @@ import { LLMModule } from './llm/llm.module';
     MinimaxProvider,
     AceStepProvider,
     MockProvider,
+    ResendMailService,
     MusicProviderFactory,
   ],
   exports: [
@@ -30,6 +32,7 @@ import { LLMModule } from './llm/llm.module';
     MinimaxProvider,
     AceStepProvider,
     MockProvider,
+    ResendMailService,
   ],
 })
 export class ProvidersModule {}

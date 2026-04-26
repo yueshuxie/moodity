@@ -15,6 +15,7 @@ export interface Weather {
 export type SceneType = 
   | "late-night-insomnia" 
   | "early-morning-commute"
+  | "weekend-morning"
   | "weekend-afternoon"
   | "rainy-day-home"
   | "workday-evening"
@@ -110,8 +111,18 @@ export const mockSceneData: Scene[] = [
     time: "早上 07:45",
     mood: "适合听：振奋、活力、动力",
     tags: ["上班", "奋斗", "清晨"],
-    gradient: "from-sky-400 via-blue-300 to-cyan-200",
+    gradient: "from-sky-700 via-blue-600 to-cyan-500",
     particleType: "bubbles",
+  },
+  {
+    type: "weekend-morning",
+    label: "🌤️ 周末早晨",
+    icon: "🌤️",
+    time: "上午 09:10",
+    mood: "适合听：轻松、清新、慢慢醒来",
+    tags: ["周末", "早晨", "松弛"],
+    gradient: "from-amber-600 via-orange-500 to-rose-400",
+    particleType: "petals",
   },
   {
     type: "weekend-afternoon",
@@ -120,7 +131,7 @@ export const mockSceneData: Scene[] = [
     time: "下午 15:20",
     mood: "适合听：慵懒、放松、温暖",
     tags: ["周末", "休闲", "咖啡"],
-    gradient: "from-amber-300 via-orange-200 to-yellow-100",
+    gradient: "from-amber-700 via-orange-600 to-yellow-500",
     particleType: "petals",
   },
   {
@@ -140,7 +151,7 @@ export const mockSceneData: Scene[] = [
     time: "傍晚 18:30",
     mood: "适合听：放松、释放、解压",
     tags: ["下班", "疲惫", "回家"],
-    gradient: "from-orange-500 via-pink-400 to-purple-300",
+    gradient: "from-orange-600 via-pink-500 to-purple-500",
     particleType: "bubbles",
   },
   {
@@ -150,7 +161,7 @@ export const mockSceneData: Scene[] = [
     time: "晚上 20:00",
     mood: "适合听：欢乐、兴奋、温馨",
     tags: ["节日", "快乐", "聚会"],
-    gradient: "from-rose-400 via-pink-300 to-fuchsia-200",
+    gradient: "from-rose-600 via-pink-500 to-fuchsia-500",
     particleType: "bubbles",
   },
   {
@@ -213,33 +224,33 @@ export function getMockScene(): Scene {
     }
   }
   
-  // 早晨通勤（6:00-9:00，工作日）
-  if (hour >= 6 && hour < 9 && !isWeekend) {
+  // 工作日早晨（6:00-12:00）
+  if (hour >= 6 && hour < 12 && !isWeekend) {
     return mockSceneData.find(s => s.type === "early-morning-commute") || mockSceneData[1];
   }
   
-  // 清晨（6:00-9:00，周末）
-  if (hour >= 6 && hour < 9 && isWeekend) {
-    return mockSceneData.find(s => s.type === "peaceful-dawn") || mockSceneData[7];
+  // 周末早晨（6:00-12:00）
+  if (hour >= 6 && hour < 12 && isWeekend) {
+    return mockSceneData.find(s => s.type === "weekend-morning") || mockSceneData[2];
   }
   
   // 周末午后（14:00-17:00，周末）
   if (hour >= 14 && hour < 17 && isWeekend) {
-    return mockSceneData.find(s => s.type === "weekend-afternoon") || mockSceneData[2];
+    return mockSceneData.find(s => s.type === "weekend-afternoon") || mockSceneData[3];
   }
   
   // 下班时分（17:30-19:30，工作日）
   if (hour >= 17 && hour < 20 && !isWeekend) {
-    return mockSceneData.find(s => s.type === "workday-evening") || mockSceneData[4];
+    return mockSceneData.find(s => s.type === "workday-evening") || mockSceneData[5];
   }
   
   // 节日欢庆（19:00-22:00，周末）
   if (hour >= 19 && hour < 22 && isWeekend) {
-    return mockSceneData.find(s => s.type === "holiday-celebration") || mockSceneData[5];
+    return mockSceneData.find(s => s.type === "holiday-celebration") || mockSceneData[6];
   }
   
   // 默认：雨天宅家
-  return mockSceneData.find(s => s.type === "rainy-day-home") || mockSceneData[3];
+  return mockSceneData.find(s => s.type === "rainy-day-home") || mockSceneData[4];
 }
 
 // 组合天气和场景，生成完整的环境信息

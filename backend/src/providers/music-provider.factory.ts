@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 
 import {
   IMusicProvider,
+  MusicGenerationAIInputs,
   MusicGenerationConfig,
   MusicGenerationResult,
 } from './music-provider.interface';
@@ -131,6 +132,7 @@ export class MusicProviderFactory {
       return {
         success: false,
         provider: provider.name,
+        aiInputs: this.readAiInputs(error),
         error: error.message,
       };
     }
@@ -154,5 +156,18 @@ export class MusicProviderFactory {
     }
 
     return results;
+  }
+
+  private readAiInputs(error: unknown): MusicGenerationAIInputs | undefined {
+    if (
+      error &&
+      typeof error === 'object' &&
+      'aiInputs' in error &&
+      (error as { aiInputs?: MusicGenerationAIInputs }).aiInputs
+    ) {
+      return (error as { aiInputs: MusicGenerationAIInputs }).aiInputs;
+    }
+
+    return undefined;
   }
 }

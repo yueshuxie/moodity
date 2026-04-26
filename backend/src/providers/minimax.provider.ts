@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { parseBuffer } from 'music-metadata';
 
 import {
+  MusicGenerationAIInputs,
   IMusicProvider,
   MusicGenerationConfig,
   MusicGenerationResult,
@@ -12,8 +13,11 @@ import {
   EmotionType,
   getEmotionLabel,
   isValidEmotionType,
+  getSceneLabel,
+  isValidScenePreset,
 } from '../common/constants/emotion.constants';
 import { LLMService } from './llm/llm.service';
+import { PromptBuilderService } from '../modules/music/services/prompt-builder.service';
 
 interface ReplicatePrediction {
   id: string;
@@ -27,20 +31,32 @@ interface ReplicatePrediction {
   };
 }
 
+interface MinimaxJobContext {
+  config: MusicGenerationConfig;
+  aiInputs?: MusicGenerationAIInputs;
+}
+
+interface MinimaxPreparedInput {
+  input: Record<string, unknown>;
+  aiInputs: MusicGenerationAIInputs;
+}
+
 @Injectable()
 export class MinimaxProvider implements IMusicProvider {
   readonly name = 'minimax';
   private readonly logger = new Logger(MinimaxProvider.name);
   private static readonly COST_PER_CALL_USD = 0.03;
+  private static readonly MAX_PROMPT_LENGTH = 300;
 
   private readonly apiToken: string;
   private readonly baseUrl: string;
   private readonly modelVersion: string;
-  private readonly jobs = new Map<string, MusicGenerationConfig>();
+  private readonly jobs = new Map<string, MinimaxJobContext>();
 
   constructor(
     private readonly configService: ConfigService,
     private readonly llmService: LLMService,
+    private readonly promptBuilder: PromptBuilderService,
   ) {
     this.apiToken = this.configService.get('REPLICATE_API_TOKEN', '');
     this.baseUrl = this.configService.get('REPLICATE_API_URL', 'https://api.replicate.com/v1');
@@ -53,22 +69,31 @@ export class MinimaxProvider implements IMusicProvider {
   async createGenerationTask(config: MusicGenerationConfig): Promise<string> {
     this.ensureConfigured();
 
+    const preparedInput = await this.buildInput(config);
+
     const response = await fetch(`${this.baseUrl}/predictions`, {
       method: 'POST',
       headers: this.buildHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         version: this.modelVersion,
-        input: await this.buildInput(config),
+        input: preparedInput.input,
       }),
     });
 
     if (!response.ok) {
       const error = await response.text();
-      throw new Error(`Replicate MiniMax API error: ${response.status} - ${error}`);
+      const apiError = new Error(`Replicate MiniMax API error: ${response.status} - ${error}`) as Error & {
+        aiInputs?: MusicGenerationAIInputs;
+      };
+      apiError.aiInputs = preparedInput.aiInputs;
+      throw apiError;
     }
 
     const prediction = (await response.json()) as ReplicatePrediction;
-    this.jobs.set(prediction.id, config);
+    this.jobs.set(prediction.id, {
+      config,
+      aiInputs: preparedInput.aiInputs,
+    });
 
     return prediction.id;
   }
@@ -162,11 +187,29 @@ export class MinimaxProvider implements IMusicProvider {
     return !!this.apiToken;
   }
 
-  private async buildInput(config: MusicGenerationConfig): Promise<Record<string, unknown>> {
+  private async buildInput(config: MusicGenerationConfig): Promise<MinimaxPreparedInput> {
     let lyrics = config.lyrics?.trim();
+    let finalPrompt = '';
+    let aiInputs: MusicGenerationAIInputs = {};
+
     if (!lyrics) {
-      lyrics = await this.llmService.generateMinimaxLyrics(config);
-      this.logger.log('Generated fallback lyrics for MiniMax request');
+      const packageResult = await this.llmService.generateMinimaxPackageWithTrace(config);
+      lyrics = packageResult.output.lyrics;
+      finalPrompt = this.ensureMaxLength(
+        this.normalizeMinimaxTags(packageResult.output.prompts || packageResult.output.tags || ''),
+        MinimaxProvider.MAX_PROMPT_LENGTH,
+      );
+      aiInputs = {
+        llmPackageInput: packageResult.input,
+        llmPackageOutput: packageResult.output,
+      };
+      this.logger.log('Generated MiniMax prompt+lyrics package with LLM');
+    } else {
+      finalPrompt = this.ensureMaxLength(
+        this.normalizeMinimaxTags(this.buildFallbackTags(config)),
+        MinimaxProvider.MAX_PROMPT_LENGTH,
+      );
+      this.logger.log('Using user-provided lyrics with fallback MiniMax prompt');
     }
 
     if (lyrics.length < 10 || lyrics.length > 600) {
@@ -175,22 +218,16 @@ export class MinimaxProvider implements IMusicProvider {
       );
     }
 
-    config.lyrics = lyrics;
-
-    // 使用 LLM 优化 Prompt（如果配置了 API Key）
-    const optimizedPrompt = await this.llmService.optimizePrompt(
-      config.prompt,
-      config,
-      'minimax',
-    );
-    const normalizedPrompt = optimizedPrompt.replace(/\s+/g, ' ').trim();
-
-    if (normalizedPrompt.length < 10) {
+    if (finalPrompt.length < 10) {
       throw new Error('MiniMax music-1.5 prompt must be at least 10 characters');
     }
 
+    this.logger.debug(
+      `MiniMax final prompt length=${finalPrompt.length}, lyrics length=${lyrics.length}`,
+    );
+
     const input: Record<string, unknown> = {
-      prompt: normalizedPrompt.slice(0, 300),
+      prompt: finalPrompt,
       sample_rate: config.sampleRate || 44100,
       bitrate: config.bitrate || 256000,
       format: config.audioFormat || 'mp3',
@@ -219,7 +256,87 @@ export class MinimaxProvider implements IMusicProvider {
       input.instrumental_id = config.instrumentalId;
     }
 
-    return input;
+    return {
+      input,
+      aiInputs: {
+        ...aiInputs,
+        minimaxFinalInput: {
+          prompt: finalPrompt,
+          lyrics,
+        },
+      },
+    };
+  }
+
+  private buildFallbackTags(config: MusicGenerationConfig): string {
+    return this.promptBuilder.buildProviderPrompt(config, 'minimax');
+  }
+
+  private normalizeMinimaxTags(tags: string): string {
+    return tags
+      .replace(/\r\n/g, ' ')
+      .replace(/\n+/g, ', ')
+      .replace(/\s*,\s*/g, ', ')
+      .replace(/\s+/g, ' ')
+      .replace(/^,\s*|,\s*$/g, '')
+      .trim();
+  }
+
+  private enrichMinimaxPrompt(prompt: string, config: MusicGenerationConfig): string {
+    const normalizedPrompt = prompt.toLowerCase();
+    const contextParts: string[] = [];
+
+    if (config.emotionTag && isValidEmotionType(config.emotionTag)) {
+      const emotionLabel = getEmotionLabel(config.emotionTag, 'en');
+      if (!normalizedPrompt.includes(emotionLabel.toLowerCase())) {
+        contextParts.push(`Emotion: ${emotionLabel}`);
+      }
+    }
+
+    if (config.scenePreset && isValidScenePreset(config.scenePreset)) {
+      const sceneLabel = getSceneLabel(config.scenePreset, 'en');
+      if (!normalizedPrompt.includes(sceneLabel.toLowerCase())) {
+        contextParts.push(`Scene: ${sceneLabel}`);
+      }
+    }
+
+    if (config.style && !normalizedPrompt.includes(config.style.toLowerCase())) {
+      contextParts.push(`Style: ${config.style}`);
+    }
+
+    if (config.instruments && config.instruments.length > 0) {
+      const missingInstruments = config.instruments.filter(
+        (instrument) => !normalizedPrompt.includes(instrument.toLowerCase()),
+      );
+
+      if (missingInstruments.length > 0) {
+        contextParts.push(`Instruments: ${missingInstruments.join(', ')}`);
+      }
+    }
+
+    if (contextParts.length === 0) {
+      return prompt;
+    }
+
+    return `${prompt}. ${contextParts.join('. ')}`.trim();
+  }
+
+  private ensureMaxLength(prompt: string, maxLength: number): string {
+    if (prompt.length <= maxLength) {
+      return prompt;
+    }
+
+    const truncated = prompt.slice(0, maxLength);
+    const lastSeparatorIndex = Math.max(
+      truncated.lastIndexOf('. '),
+      truncated.lastIndexOf(', '),
+    );
+
+    if (lastSeparatorIndex >= 80) {
+      return truncated.slice(0, lastSeparatorIndex).trim();
+    }
+
+    return truncated.trim();
   }
 
   private mapStatus(status: string): GenerationStatus['status'] {
@@ -252,7 +369,8 @@ export class MinimaxProvider implements IMusicProvider {
 
     const arrayBuffer = await audioResponse.arrayBuffer();
     const audioBuffer = Buffer.from(arrayBuffer);
-    const config = this.jobs.get(jobId);
+    const context = this.jobs.get(jobId);
+    const config = context?.config;
     const prompt = String(prediction.input?.prompt || config?.prompt || '');
     const lyrics = typeof prediction.input?.lyrics === 'string' ? prediction.input.lyrics : config?.lyrics;
     const mimeType = audioResponse.headers.get('content-type') || 'audio/mpeg';
@@ -264,15 +382,22 @@ export class MinimaxProvider implements IMusicProvider {
     return {
       success: true,
       provider: this.name,
+      generationPrompt: prompt,
       audioBuffer,
       format,
       mimeType,
       duration: actualDuration ?? this.estimateOutputDuration(config, lyrics),
-      title: this.generateTitle(config, prompt),
+      title: this.generateTitle(config, config?.prompt || ''),
       description: prompt,
       lyrics,
       tags: this.extractTags(config, prompt),
       cost: this.estimateCost(config || { prompt: '' }),
+      aiInputs: context?.aiInputs || {
+        minimaxFinalInput: {
+          prompt,
+          lyrics: lyrics || '',
+        },
+      },
       rawResponse: prediction,
     };
   }

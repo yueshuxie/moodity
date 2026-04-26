@@ -167,6 +167,7 @@ export class AceStepProvider implements IMusicProvider {
       'acestep',
     );
     const tags = this.normalizeTags(optimizedPrompt);
+    config.prompt = tags;
     const duration = this.normalizeDuration(config.duration);
 
     const input: Record<string, unknown> = {
@@ -238,6 +239,7 @@ export class AceStepProvider implements IMusicProvider {
       mimeType,
       duration: this.estimateOutputDuration(config, prediction.input?.duration),
       title: this.generateTitle(config, tags),
+      generationPrompt: String(prediction.input?.tags || config?.prompt || tags),
       description: tags,
       lyrics:
         lyrics && lyrics !== '[instrumental]' && lyrics !== '[inst]'

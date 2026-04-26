@@ -8,14 +8,15 @@ import {
   isValidScenePreset,
 } from '../../../common/constants/emotion.constants';
 import { MusicGenerationConfig } from '../../../providers/music-provider.interface';
-import { PromptOptimizationTarget } from '../../../providers/llm/llm-provider.interface';
+
+export type ProviderPromptTarget = 'suno' | 'udio' | 'minimax' | 'acestep';
 
 @Injectable()
 export class PromptBuilderService {
-  private readonly providerPromptLimits: Record<PromptOptimizationTarget, number> = {
+  private readonly providerPromptLimits: Record<ProviderPromptTarget, number> = {
     suno: 320,
     udio: 480,
-    minimax: 700,
+    minimax: 300,
     acestep: 320,
   };
 
@@ -35,7 +36,7 @@ export class PromptBuilderService {
 
   buildProviderPrompt(
     config: MusicGenerationConfig,
-    targetProvider: PromptOptimizationTarget,
+    targetProvider: ProviderPromptTarget,
   ): string {
     let prompt: string;
 
@@ -79,6 +80,19 @@ export class PromptBuilderService {
     }
 
     return this.buildEnglishMinimaxAutoLyrics(config, seed);
+  }
+
+  buildSongTitle(config: MusicGenerationConfig, lyrics?: string): string {
+    const language = [lyrics, config.prompt, config.weather, config.timeOfDay]
+      .filter(Boolean)
+      .join(' ')
+      .match(/[\u4e00-\u9fff]/)
+      ? 'zh'
+      : this.detectLyricLanguage(config);
+
+    return language === 'zh'
+      ? this.buildChineseSongTitle(config, lyrics)
+      : this.buildEnglishSongTitle(config, lyrics);
   }
 
   /**
@@ -163,51 +177,51 @@ export class PromptBuilderService {
 
     if (config.emotionTag && isValidEmotionType(config.emotionTag)) {
       const label = this.getEmotionLabel(config.emotionTag, 'en');
-      parts.push(`Emotion: ${label}`);
+      parts.push(label);
     }
 
     if (config.scenePreset && isValidScenePreset(config.scenePreset)) {
       const label = this.getSceneLabel(config.scenePreset, 'en');
-      parts.push(`Scene: ${label}`);
+      parts.push(`${label} atmosphere`);
     }
 
     if (config.style) {
-      parts.push(`Style: ${config.style}`);
+      parts.push(config.style);
     }
 
     if (config.instruments?.length) {
-      parts.push(`Instruments: ${config.instruments.join(', ')}`);
+      parts.push(config.instruments.join(', '));
     }
 
     if (config.tempo) {
-      parts.push(`Tempo: ${config.tempo}`);
+      parts.push(`${config.tempo} tempo`);
     }
 
     if (config.bpm) {
-      parts.push(`BPM: ${config.bpm}`);
+      parts.push(`${config.bpm} BPM`);
     }
 
     if (config.key) {
-      parts.push(`Key: ${config.key}`);
+      parts.push(`${config.key} key`);
     }
 
     if (config.mode) {
-      parts.push(`Mode: ${config.mode}`);
+      parts.push(`${config.mode} mode`);
     }
 
     if (config.energy !== undefined) {
-      parts.push(`Energy: ${this.describeEnergy(config.energy, 'en')}`);
+      parts.push(`${this.describeEnergy(config.energy, 'en')} energy`);
     }
 
     if (config.complexity !== undefined) {
-      parts.push(`Arrangement complexity: ${this.describeComplexity(config.complexity, 'en')}`);
+      parts.push(`${this.describeComplexity(config.complexity, 'en')} arrangement`);
     }
 
     if (config.moodWeight !== undefined) {
-      parts.push(`Emotional focus: ${this.describeMoodWeight(config.moodWeight, 'en')}`);
+      parts.push(`${this.describeMoodWeight(config.moodWeight, 'en')} emotional focus`);
     }
 
-    parts.push(`Description: ${config.prompt}`);
+    parts.push(config.prompt);
 
     return parts.join(separator);
   }
@@ -309,62 +323,58 @@ export class PromptBuilderService {
     const requestedDuration = this.getRequestedDurationSeconds(config);
 
     if (emotion) {
-      parts.push(`Emotion: ${emotion}`);
+      parts.push(emotion);
     }
 
     if (scene) {
-      parts.push(`Scene: ${scene}`);
+      parts.push(`${scene} atmosphere`);
     }
 
     if (config.style) {
-      parts.push(`Style: ${config.style}`);
+      parts.push(config.style);
     }
 
     if (config.instruments?.length) {
-      parts.push(`Instrumentation: ${config.instruments.join(', ')}`);
+      parts.push(config.instruments.join(', '));
     }
 
     if (config.tempo) {
-      parts.push(`Tempo: ${config.tempo}`);
+      parts.push(`${config.tempo} tempo`);
     }
 
     if (requestedDuration) {
-      parts.push(`Target length: ${this.describeTargetDuration(requestedDuration)}`);
+      parts.push(this.describeTargetDuration(requestedDuration));
     }
 
     if (config.bpm) {
-      parts.push(`BPM: ${config.bpm}`);
+      parts.push(`${config.bpm} BPM`);
     }
 
     if (config.key) {
-      parts.push(`Key: ${config.key}`);
+      parts.push(`${config.key} key`);
     }
 
     if (config.mode) {
-      parts.push(`Mode: ${config.mode}`);
+      parts.push(`${config.mode} mode`);
     }
 
     if (config.energy !== undefined) {
-      parts.push(`Energy: ${this.describeEnergy(config.energy, 'en')}`);
+      parts.push(`${this.describeEnergy(config.energy, 'en')} energy`);
     }
 
     if (config.complexity !== undefined) {
-      parts.push(`Arrangement complexity: ${this.describeComplexity(config.complexity, 'en')}`);
+      parts.push(`${this.describeComplexity(config.complexity, 'en')} arrangement`);
     }
 
     if (config.moodWeight !== undefined) {
-      parts.push(`Emotional focus: ${this.describeMoodWeight(config.moodWeight, 'en')}`);
-    }
-
-    if (config.lyrics?.trim()) {
-      parts.push('Lyrics are supplied separately, focus on arrangement and emotion');
+      parts.push(`${this.describeMoodWeight(config.moodWeight, 'en')} emotional focus`);
     }
 
     if (description) {
-      parts.push(`Description: ${description}`);
+      parts.push(description);
     }
 
-    return parts.join('. ');
+    return parts.join(', ');
   }
 
   private buildAceStepPrompt(config: MusicGenerationConfig): string {
@@ -557,17 +567,42 @@ export class PromptBuilderService {
       candidates.push('杯沿的热气把时间放得更柔软');
     }
 
-    if (config.scenePreset === ScenePreset.COFFEE_SHOP) {
-      candidates.push('咖啡的热气把这一刻轻轻托住');
-    }
-    if (config.scenePreset === ScenePreset.SLEEP) {
-      candidates.push('灯光慢慢沉下去，世界也跟着安静');
-    }
-    if (config.scenePreset === ScenePreset.WORKOUT) {
-      candidates.push('身体里的节拍正一点一点被点亮');
-    }
-    if (config.scenePreset === ScenePreset.MEDITATION) {
-      candidates.push('空气像水一样在耳边缓缓流动');
+    switch (config.scenePreset) {
+      case ScenePreset.SELF_LISTENING:
+        candidates.push('耳机里只剩自己和心跳');
+        break;
+      case ScenePreset.SOCIAL_POST:
+        candidates.push('想把这份心情发给远处的人看见');
+        break;
+      case ScenePreset.SEND_TO_SOMEONE:
+        candidates.push('有些话只想认真送到一个人面前');
+        break;
+      case ScenePreset.SHORT_VIDEO:
+        candidates.push('画面一亮，情绪就跟着推近');
+        break;
+      case ScenePreset.LIVE_VOICEOVER:
+        candidates.push('声音铺在说话背后，不抢也不空');
+        break;
+      case ScenePreset.CAFE_RESTAURANT:
+        candidates.push('杯盘轻响把空间暖起来');
+        break;
+      case ScenePreset.STORE_BGM:
+        candidates.push('人来人往里留下一层柔和底色');
+        break;
+      case ScenePreset.FITNESS_RUNNING:
+        candidates.push('步伐和呼吸一起向前加速');
+        break;
+      case ScenePreset.BAR_DJ:
+        candidates.push('低频一落，人群就被点燃');
+        break;
+      case ScenePreset.BRAND_EVENT:
+        candidates.push('灯光打开，情绪被推向更大的画面');
+        break;
+      case ScenePreset.STREET_SQUARE:
+        candidates.push('人群面前，有些话必须响亮地说出来');
+        break;
+      default:
+        break;
     }
 
     candidates.push('这一刻的空气正贴近心跳');
@@ -692,17 +727,42 @@ export class PromptBuilderService {
       candidates.push('Coffee steam keeps this moment warm and slow');
     }
 
-    if (config.scenePreset === ScenePreset.COFFEE_SHOP) {
-      candidates.push('Coffee warmth holds up the weight of now');
-    }
-    if (config.scenePreset === ScenePreset.SLEEP) {
-      candidates.push('The room grows dim and lets the noise fall through');
-    }
-    if (config.scenePreset === ScenePreset.WORKOUT) {
-      candidates.push('A brighter pulse keeps rising through the body');
-    }
-    if (config.scenePreset === ScenePreset.MEDITATION) {
-      candidates.push('The air moves slow like water near the skin');
+    switch (config.scenePreset) {
+      case ScenePreset.SELF_LISTENING:
+        candidates.push('Inside the headphones, it is just me and my heartbeat');
+        break;
+      case ScenePreset.SOCIAL_POST:
+        candidates.push('This feeling is ready to be seen from far away');
+        break;
+      case ScenePreset.SEND_TO_SOMEONE:
+        candidates.push('Some words are meant to arrive in one pair of hands');
+        break;
+      case ScenePreset.SHORT_VIDEO:
+        candidates.push('The first frame lights up and the feeling moves closer');
+        break;
+      case ScenePreset.LIVE_VOICEOVER:
+        candidates.push('The sound sits behind the voice without crowding it');
+        break;
+      case ScenePreset.CAFE_RESTAURANT:
+        candidates.push('Small cups and plates warm up the room');
+        break;
+      case ScenePreset.STORE_BGM:
+        candidates.push('Footsteps pass through a clean and gentle glow');
+        break;
+      case ScenePreset.FITNESS_RUNNING:
+        candidates.push('Breath and footsteps push forward together');
+        break;
+      case ScenePreset.BAR_DJ:
+        candidates.push('The low end drops and the room catches fire');
+        break;
+      case ScenePreset.BRAND_EVENT:
+        candidates.push('The lights open into a larger cinematic frame');
+        break;
+      case ScenePreset.STREET_SQUARE:
+        candidates.push('The voice rises in the square where everyone can hear it');
+        break;
+      default:
+        break;
     }
 
     candidates.push('The air around this moment leans into the heart');
@@ -726,9 +786,9 @@ export class PromptBuilderService {
       case EmotionType.HOPEFUL:
         return ['A distant light keeps drawing closer now', 'The future starts to shimmer in my hands'];
       case EmotionType.ANXIOUS:
-        return ['Let the restless edges loosen with the song', 'The tension learns to open into air'];
+        return ['Let the restless edges loosen with the wind', 'The tension learns to open into air'];
       default:
-        return ['Let this feeling open into melody', 'The heart can turn its waves into a song'];
+        return ['Let this feeling open into something clear', 'The heart can turn its waves into calm'];
     }
   }
 
@@ -736,14 +796,14 @@ export class PromptBuilderService {
     const theme = this.extractEnglishTheme(config.prompt);
     if (theme) {
       return [
-        `Turn ${theme} into a glow I can sing`,
+        `Turn ${theme} into a glow I can hold`,
         `Let ${theme} drift closer through the sound`,
-        `${theme} settles softly inside this melody`,
+        `${theme} settles softly inside the night`,
       ];
     }
 
     return [
-      'Turn this moment into a glow I can sing',
+      'Turn this moment into a glow I can hold',
       'Let this feeling settle softly in the sound',
     ];
   }
@@ -763,11 +823,11 @@ export class PromptBuilderService {
       case EmotionType.MELANCHOLY:
         return ['Let the old echo loosen into the dark', 'Keep the tenderness inside what was unsaid'];
       case EmotionType.HOPEFUL:
-        return ['Set tomorrow gently inside this song', 'The next piece of light is not far away'];
+        return ['Set tomorrow gently inside this night', 'The next piece of light is not far away'];
       case EmotionType.ANXIOUS:
         return ['Let the tightness loosen in the wind', 'For now, it is enough to slow down'];
       default:
-        return ['Let this moment carry us a little farther', 'Give this feeling to the melody and breathe'];
+        return ['Let this moment carry us a little farther', 'Stay with this feeling and breathe'];
     }
   }
 
@@ -991,36 +1051,36 @@ export class PromptBuilderService {
   private buildChineseModernEmotionCandidates(config: MusicGenerationConfig): string[] {
     switch (config.emotionTag) {
       case EmotionType.HAPPY:
-        return ['今天的心情想跟着节拍一起亮起来', '我想把一点开心唱给现在的自己'];
+        return ['今天的心情想跟着节拍一起亮起来', '笑意正一点一点爬上眼角'];
       case EmotionType.CALM:
         return ['我只想让呼吸和旋律都慢一点', '这一刻不想再和世界争个输赢'];
       case EmotionType.SAD:
-        return ['有些情绪到了晚上还是放不下去', '我想把难过慢慢唱轻一点'];
+        return ['有些情绪到了晚上还是放不下去', '难过在心里还没有完全散开'];
       case EmotionType.ENERGETIC:
-        return ['身体里的节拍还想继续往前冲', '我想让这一首歌把自己点亮'];
+        return ['身体里的节拍还想继续往前冲', '脚步一热就不想停在原地'];
       case EmotionType.ROMANTIC:
-        return ['你留下的温度还停在我的手心', '我想把喜欢写进一句简单的旋律'];
+        return ['你留下的温度还停在我的手心', '喜欢正贴着呼吸慢慢靠近'];
       case EmotionType.MELANCHOLY:
-        return ['旧情绪又在安静的时候慢慢回来', '我想让心里的空白有个声音陪着'];
+        return ['旧情绪又在安静的时候慢慢回来', '心里的空白今晚又被轻轻碰醒'];
       case EmotionType.HOPEFUL:
-        return ['再难的心情也想给明天留一点光', '我想把这一刻唱成慢慢变好的样子'];
+        return ['再难的心情也想给明天留一点光', '我还想把今天慢慢走成更好的样子'];
       case EmotionType.ANXIOUS:
-        return ['心跳有点快我想先让自己慢下来', '我想借这首歌把紧绷一点点放开'];
+        return ['心跳有点快我想先让自己慢下来', '胸口的紧绷也想一点一点松开'];
       default:
-        return ['我想让这首歌刚好说出现在的心情', '有些话不想解释只想轻轻唱出来'];
+        return ['这一刻的心情终于有了名字', '有些感觉正在心里慢慢变清楚'];
     }
   }
 
   private buildChineseModernThemeCandidates(config: MusicGenerationConfig): string[] {
     const theme = this.extractChineseTheme(config.prompt);
     if (theme) {
-      return [`如果${theme}也能被旋律接住就好了`, `想把${theme}慢慢唱进这一段副歌里`];
+      return [`如果${theme}也能在今晚慢慢落稳`, `想把${theme}留在这一刻好好看清楚`];
     }
-    return ['如果今晚的心事能被旋律接住就好了', '想把现在的感觉慢慢唱进副歌里'];
+    return ['如果今晚的心事也能慢慢落稳', '想把现在的感觉留在这一刻看清楚'];
   }
 
   private buildChineseModernTransitionCandidates(_config: MusicGenerationConfig): string[] {
-    return ['别太快结束 让我再多听一会儿', '别急着过去 让我把这一刻唱完整'];
+    return ['先别让情绪又退回人群里面', '让我在这一刻把呼吸慢慢放平'];
   }
 
   private buildChineseModernSecondVerseCandidates(_config: MusicGenerationConfig): string[] {
@@ -1028,7 +1088,7 @@ export class PromptBuilderService {
   }
 
   private buildChineseModernResolutionCandidates(_config: MusicGenerationConfig): string[] {
-    return ['但这一首歌至少能陪我把这一晚走完', '至少这一段旋律会陪我把夜晚听完'];
+    return ['但今晚我至少还能陪自己走完这一晚', '至少这一刻我能慢慢把心放宽'];
   }
 
   private buildChineseModernBridgeCandidates(_config: MusicGenerationConfig): string[] {
@@ -1041,13 +1101,13 @@ export class PromptBuilderService {
 
   private buildChineseHookCandidates(config: MusicGenerationConfig): string[] {
     if (config.weather?.includes('雨') || (config.weather || '').toLowerCase().includes('rain')) {
-      return ['想听一首歌 把夜晚唱长一点', '想听一首歌 让雨声没那么冷'];
+      return ['雨再下久一点心也别太冷', '今夜的雨声别再压住呼吸'];
     }
-    return ['想听一首歌 把夜晚唱长一点', '想听一首歌 让心情慢慢落稳'];
+    return ['夜再深一点我也想把心放稳', '让这一晚慢慢把情绪放轻'];
   }
 
   private buildChineseHookReplyCandidates(_config: MusicGenerationConfig): string[] {
-    return ['把没说出口的话 都放进回声里面', '让还没放下的心事 慢慢跟着旋律走远'];
+    return ['把没说出口的话 都留给风声听见', '让还没放下的心事 慢慢离开我身边'];
   }
 
   private buildEnglishModernOpenerCandidates(config: MusicGenerationConfig): string[] {
@@ -1064,36 +1124,36 @@ export class PromptBuilderService {
   private buildEnglishModernEmotionCandidates(config: MusicGenerationConfig): string[] {
     switch (config.emotionTag) {
       case EmotionType.HAPPY:
-        return ['I want this feeling to keep moving with the beat', 'Something bright in me wants to sing out loud'];
+        return ['This feeling keeps moving brighter with the beat', 'Something warm in me keeps opening up'];
       case EmotionType.CALM:
         return ['I just want the song to help me slow my breathing', 'For a minute I do not need the world to rush'];
       case EmotionType.SAD:
-        return ['Some feelings still stay heavy after midnight', 'I want this song to make the sadness lighter'];
+        return ['Some feelings still stay heavy after midnight', 'The sadness is still resting on my chest'];
       case EmotionType.ENERGETIC:
-        return ['There is still a pulse in me that wants to run', 'I want this song to turn the lights back on'];
+        return ['There is still a pulse in me that wants to run', 'My whole body wants to keep moving forward'];
       case EmotionType.ROMANTIC:
-        return ['Your warmth is still sitting on my skin tonight', 'I want to sing this feeling in a simple line'];
+        return ['Your warmth is still sitting on my skin tonight', 'This feeling stays close enough to touch'];
       case EmotionType.MELANCHOLY:
-        return ['Old thoughts keep showing up when it gets quiet', 'I need a voice to sit inside the empty space'];
+        return ['Old thoughts keep showing up when it gets quiet', 'An empty place in me wakes up again tonight'];
       case EmotionType.HOPEFUL:
-        return ['I still want to leave a little light for tomorrow', 'Maybe this song can sound like getting better'];
+        return ['I still want to leave a little light for tomorrow', 'Maybe I am already closer to getting better'];
       case EmotionType.ANXIOUS:
-        return ['My heartbeat is fast and I want to slow it down', 'I want this song to help the tension let go'];
+        return ['My heartbeat is fast and I want to slow it down', 'The tension in my chest is trying to loosen'];
       default:
-        return ['I want this song to sound like how I feel right now', 'Some feelings are easier to sing than explain'];
+        return ['This feeling finally has a shape tonight', 'Some emotions get clearer when I stay with them'];
     }
   }
 
   private buildEnglishModernThemeCandidates(config: MusicGenerationConfig): string[] {
     const theme = this.extractEnglishTheme(config.prompt);
     if (theme) {
-      return [`Maybe ${theme} can settle inside this melody`, `I want to sing ${theme} like it can finally breathe`];
+      return [`Maybe ${theme} can finally settle tonight`, `I want to stay with ${theme} until it softens`];
     }
-    return ['Maybe this moment can settle inside the melody', 'I want to sing this feeling until it can breathe'];
+    return ['Maybe this moment can finally settle tonight', 'I want to stay with this feeling until it softens'];
   }
 
   private buildEnglishModernTransitionCandidates(_config: MusicGenerationConfig): string[] {
-    return ['Do not let it end before I hear myself clearly', 'Stay here a little longer and let the chorus land'];
+    return ['Do not let this feeling slip back into the noise', 'Stay here a little longer and let me breathe it through'];
   }
 
   private buildEnglishModernSecondVerseCandidates(_config: MusicGenerationConfig): string[] {
@@ -1101,7 +1161,7 @@ export class PromptBuilderService {
   }
 
   private buildEnglishModernResolutionCandidates(_config: MusicGenerationConfig): string[] {
-    return ['But this song can still walk me through the dark', 'At least this melody can carry me through tonight'];
+    return ['But I can still carry myself through the dark', 'At least I can make it through tonight like this'];
   }
 
   private buildEnglishModernBridgeCandidates(_config: MusicGenerationConfig): string[] {
@@ -1114,13 +1174,13 @@ export class PromptBuilderService {
 
   private buildEnglishHookCandidates(config: MusicGenerationConfig): string[] {
     if ((config.weather || '').toLowerCase().includes('rain')) {
-      return ['Play me a song and make the night feel longer', 'Play me a song and make the rain feel warmer'];
+      return ['Let the rain fall longer without turning me cold', 'Tonight the rain can stay but not break me down'];
     }
-    return ['Play me a song and make the night feel longer', 'Play me a song until my heart sits still'];
+    return ['Let the night run deep until my heart feels steady', 'Stay with this feeling until it settles down'];
   }
 
   private buildEnglishHookReplyCandidates(_config: MusicGenerationConfig): string[] {
-    return ['Put every unsaid word inside the echo', 'Let the parts I could not say drift with the melody'];
+    return ['Put every unsaid word somewhere the wind can hold', 'Let the parts I could not say drift out of my chest'];
   }
 
   private pickDistinct(candidates: string[], seed: number, usedLines: string[]): string {
@@ -1217,20 +1277,409 @@ export class PromptBuilderService {
       '也把明天轻轻放进余音里',
     ];
     const enLines = [
-      'Night turns this feeling into song',
+      'Night turns this feeling into warmth',
       'Wind folds the story into glow',
       'This moment moves a little closer now',
       'Breathing lands inside a softer beat',
       'City lights keep drifting through the dark',
-      'The heart begins to follow every line',
+      'The heart begins to follow the silence',
       'What stayed unsaid turns gentle in the sound',
-      'Time lets the melody open a little more',
-      'This song keeps the night a little warmer',
+      'Time lets this feeling open a little more',
+      'The night grows warmer one breath at a time',
       'And leaves a softer light for what comes next',
     ];
 
     const source = language === 'zh' ? zhLines : enLines;
     return source.slice(0, targetLineCount).join('\n');
+  }
+
+  private buildChineseSongTitle(config: MusicGenerationConfig, lyrics?: string): string {
+    const lyricLines = this.extractSongTitleLyricLines(lyrics);
+    const chorusLine =
+      this.findSectionLeadLine(lyrics, 'chorus')
+      || this.findRepeatedLyricLine(lyricLines)
+      || lyricLines[0];
+    const lyricPhrase = this.extractChineseSongTitlePhrase(chorusLine);
+    const theme = this.normalizeChineseSongTitleCandidate(this.extractChineseTheme(config.prompt));
+    const contextCandidates = this.buildChineseContextTitleCandidates(config);
+    const emotionCandidates = this.buildChineseEmotionTitleCandidates(config);
+    const seed = this.hashString(
+      [
+        config.prompt,
+        lyrics,
+        config.emotionTag,
+        config.scenePreset,
+        config.weather,
+        config.timeOfDay,
+        config.activity,
+        config.location,
+      ]
+        .filter(Boolean)
+        .join('|'),
+    );
+
+    const candidates = Array.from(
+      new Set(
+        [...contextCandidates, lyricPhrase, theme, ...emotionCandidates]
+          .filter((value): value is string => Boolean(value))
+          .map((value) => value.trim())
+          .filter((value) => value.length >= 2 && value.length <= 12),
+      ),
+    );
+
+    return candidates.length > 0
+      ? candidates[Math.abs(seed) % candidates.length]
+      : '此刻微光';
+  }
+
+  private buildEnglishSongTitle(config: MusicGenerationConfig, lyrics?: string): string {
+    const lyricLines = this.extractSongTitleLyricLines(lyrics);
+    const chorusLine =
+      this.findSectionLeadLine(lyrics, 'chorus')
+      || this.findRepeatedLyricLine(lyricLines)
+      || lyricLines[0];
+    const lyricPhrase = this.extractEnglishSongTitlePhrase(chorusLine);
+    const theme = this.normalizeEnglishSongTitleCandidate(this.extractEnglishTheme(config.prompt));
+    const contextCandidates = this.buildEnglishContextTitleCandidates(config);
+    const emotionCandidates = this.buildEnglishEmotionTitleCandidates(config);
+    const seed = this.hashString(
+      [
+        config.prompt,
+        lyrics,
+        config.emotionTag,
+        config.scenePreset,
+        config.weather,
+        config.timeOfDay,
+        config.activity,
+        config.location,
+      ]
+        .filter(Boolean)
+        .join('|'),
+    );
+
+    const candidates = Array.from(
+      new Set(
+        [...contextCandidates, lyricPhrase, theme, ...emotionCandidates]
+          .filter((value): value is string => Boolean(value))
+          .map((value) => value.trim())
+          .filter((value) => value.length >= 2 && value.length <= 32),
+      ),
+    );
+
+    return candidates.length > 0
+      ? candidates[Math.abs(seed) % candidates.length]
+      : 'Quiet Light';
+  }
+
+  private extractSongTitleLyricLines(lyrics?: string): string[] {
+    if (!lyrics) {
+      return [];
+    }
+
+    return lyrics
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .filter((line) => !/^\[(intro|verse|chorus|bridge|outro)\]$/i.test(line));
+  }
+
+  private findSectionLeadLine(
+    lyrics: string | undefined,
+    section: 'verse' | 'chorus' | 'bridge',
+  ): string | undefined {
+    if (!lyrics) {
+      return undefined;
+    }
+
+    const lines = lyrics
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    const tag = `[${section}]`;
+    const tagIndex = lines.findIndex((line) => line.toLowerCase() === tag);
+
+    if (tagIndex < 0) {
+      return undefined;
+    }
+
+    return lines.slice(tagIndex + 1).find((line) => !/^\[(intro|verse|chorus|bridge|outro)\]$/i.test(line));
+  }
+
+  private findRepeatedLyricLine(lines: string[]): string | undefined {
+    const counts = new Map<string, number>();
+
+    for (const line of lines) {
+      counts.set(line, (counts.get(line) || 0) + 1);
+    }
+
+    return lines.find((line) => (counts.get(line) || 0) > 1);
+  }
+
+  private normalizeChineseSongTitleCandidate(value: string | null): string | undefined {
+    if (!value) {
+      return undefined;
+    }
+
+    const cleaned = value
+      .replace(/\s+/g, '')
+      .replace(/[，。！？、,.!?'"“”‘’《》【】（）()]/g, '')
+      .replace(/^(我(?:也)?想|想把|想让|让我|让|把|如果|也许|至少|先别让|今夜的|今晚的|今夜|今晚|这一刻|这一晚|这段|这个|这首|这一首)/, '')
+      .replace(/(旋律|副歌|主歌|歌曲|歌声|音乐)$/g, '');
+
+    if (!cleaned) {
+      return undefined;
+    }
+
+    if (cleaned.length <= 8) {
+      return cleaned;
+    }
+
+    return cleaned.slice(0, 6);
+  }
+
+  private extractChineseSongTitlePhrase(line?: string): string | undefined {
+    const candidate = this.normalizeChineseSongTitleCandidate(line || null);
+
+    if (!candidate) {
+      return undefined;
+    }
+
+    const splitCandidates = candidate
+      .split(/(?:我(?:也)?想|想把|想让|让我|让|把|如果|也许|至少|先别让|慢慢|一点点|一点|今晚|今夜|这一刻|这一晚|已经|还是|都会|也会|离开|留在|走完|听完|看清楚)/)
+      .map((item) => item.trim())
+      .filter((item) => item.length >= 2 && item.length <= 8);
+
+    return splitCandidates.sort((a, b) => b.length - a.length)[0] || candidate;
+  }
+
+  private buildChineseContextTitleCandidates(config: MusicGenerationConfig): string[] {
+    const candidates: string[] = [];
+    const weather = (config.weather || '').toLowerCase();
+    const timeOfDay = (config.timeOfDay || '').toLowerCase();
+    const activity = (config.activity || '').toLowerCase();
+    const location = (config.location || '').toLowerCase();
+
+    if (weather.includes('rain') || config.weather?.includes('雨')) {
+      candidates.push('窗边雨声', '雨声未冷');
+    }
+    if (weather.includes('sun') || config.weather?.includes('晴')) {
+      candidates.push('午后晴光', '天光落肩');
+    }
+    if (timeOfDay.includes('night') || timeOfDay.includes('late') || config.timeOfDay?.includes('夜')) {
+      candidates.push('夜深未眠', '灯还没睡');
+    }
+    if (timeOfDay.includes('morning') || config.timeOfDay?.includes('晨')) {
+      candidates.push('清晨微亮', '天刚刚亮');
+    }
+    if (activity.includes('commut') || config.activity?.includes('通勤')) {
+      candidates.push('回家路上', '地铁回声');
+    }
+    if (activity.includes('work') || config.activity?.includes('工作')) {
+      candidates.push('屏光之下', '案前时分');
+    }
+    if (location.includes('subway') || config.location?.includes('地铁')) {
+      candidates.push('地铁回声');
+    }
+    if (location.includes('room') || location.includes('bed') || config.location?.includes('房间')) {
+      candidates.push('房间微光');
+    }
+
+    switch (config.scenePreset) {
+      case ScenePreset.SELF_LISTENING:
+        candidates.push('耳机心跳');
+        break;
+      case ScenePreset.SOCIAL_POST:
+        candidates.push('发给远方');
+        break;
+      case ScenePreset.SEND_TO_SOMEONE:
+        candidates.push('只给你听');
+        break;
+      case ScenePreset.SHORT_VIDEO:
+        candidates.push('第一帧光');
+        break;
+      case ScenePreset.LIVE_VOICEOVER:
+        candidates.push('声后微光');
+        break;
+      case ScenePreset.CAFE_RESTAURANT:
+        candidates.push('杯盘微暖');
+        break;
+      case ScenePreset.STORE_BGM:
+        candidates.push('人群底色');
+        break;
+      case ScenePreset.FITNESS_RUNNING:
+        candidates.push('步伐向前');
+        break;
+      case ScenePreset.BAR_DJ:
+        candidates.push('低频点火');
+        break;
+      case ScenePreset.BRAND_EVENT:
+        candidates.push('灯光开场');
+        break;
+      case ScenePreset.STREET_SQUARE:
+        candidates.push('广场呐喊');
+        break;
+      default:
+        break;
+    }
+
+    return candidates;
+  }
+
+  private buildChineseEmotionTitleCandidates(config: MusicGenerationConfig): string[] {
+    switch (config.emotionTag) {
+      case EmotionType.HAPPY:
+        return ['笑意上涌', '今天发亮'];
+      case EmotionType.CALM:
+        return ['把心放稳', '慢一点点'];
+      case EmotionType.SAD:
+        return ['心事未散', '夜里想念'];
+      case EmotionType.ENERGETIC:
+        return ['继续向前', '步伐起风'];
+      case EmotionType.ROMANTIC:
+        return ['余温靠近', '月下想念'];
+      case EmotionType.MELANCHOLY:
+        return ['旧梦回声', '今夜未眠'];
+      case EmotionType.HOPEFUL:
+        return ['留一点光', '明天会亮'];
+      case EmotionType.ANXIOUS:
+        return ['先缓一缓', '松开手'];
+      default:
+        return ['此刻微光', '这一瞬间'];
+    }
+  }
+
+  private normalizeEnglishSongTitleCandidate(value: string | null): string | undefined {
+    if (!value) {
+      return undefined;
+    }
+
+    const cleaned = value
+      .replace(/[^a-zA-Z0-9\s'-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^(i want|let me|make it|this song|the song)\s+/i, '')
+      .replace(/\b(song|melody|music)\b$/i, '')
+      .trim();
+
+    if (!cleaned) {
+      return undefined;
+    }
+
+    const words = cleaned.split(/\s+/).slice(0, 4);
+    return words.map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`).join(' ');
+  }
+
+  private extractEnglishSongTitlePhrase(line?: string): string | undefined {
+    const candidate = this.normalizeEnglishSongTitleCandidate(line || null);
+    if (!candidate) {
+      return undefined;
+    }
+
+    const words = candidate.split(/\s+/);
+    if (words.length <= 4) {
+      return candidate;
+    }
+
+    return words.slice(0, 4).join(' ');
+  }
+
+  private buildEnglishContextTitleCandidates(config: MusicGenerationConfig): string[] {
+    const candidates: string[] = [];
+    const weather = (config.weather || '').toLowerCase();
+    const timeOfDay = (config.timeOfDay || '').toLowerCase();
+    const activity = (config.activity || '').toLowerCase();
+    const location = (config.location || '').toLowerCase();
+
+    if (weather.includes('rain')) {
+      candidates.push('Window Rain', 'Rain After Dark');
+    }
+    if (weather.includes('sun')) {
+      candidates.push('Afternoon Light', 'Sun On Glass');
+    }
+    if (timeOfDay.includes('night') || timeOfDay.includes('late')) {
+      candidates.push('Late Light', 'Still Awake');
+    }
+    if (timeOfDay.includes('morning')) {
+      candidates.push('First Light', 'Morning Air');
+    }
+    if (activity.includes('commut')) {
+      candidates.push('Commute Echo', 'On The Way Home');
+    }
+    if (activity.includes('work')) {
+      candidates.push('Screen Glow', 'Focused Hour');
+    }
+    if (location.includes('subway')) {
+      candidates.push('Subway Echo');
+    }
+    if (location.includes('room') || location.includes('bed')) {
+      candidates.push('Room Light');
+    }
+
+    switch (config.scenePreset) {
+      case ScenePreset.SELF_LISTENING:
+        candidates.push('Headphone Heart');
+        break;
+      case ScenePreset.SOCIAL_POST:
+        candidates.push('Seen From Afar');
+        break;
+      case ScenePreset.SEND_TO_SOMEONE:
+        candidates.push('Only For You');
+        break;
+      case ScenePreset.SHORT_VIDEO:
+        candidates.push('First Frame');
+        break;
+      case ScenePreset.LIVE_VOICEOVER:
+        candidates.push('Behind The Voice');
+        break;
+      case ScenePreset.CAFE_RESTAURANT:
+        candidates.push('Warm Room');
+        break;
+      case ScenePreset.STORE_BGM:
+        candidates.push('Gentle Footsteps');
+        break;
+      case ScenePreset.FITNESS_RUNNING:
+        candidates.push('Forward Pace');
+        break;
+      case ScenePreset.BAR_DJ:
+        candidates.push('Low End Fire');
+        break;
+      case ScenePreset.BRAND_EVENT:
+        candidates.push('Opening Lights');
+        break;
+      case ScenePreset.STREET_SQUARE:
+        candidates.push('Square Shout');
+        break;
+      default:
+        break;
+    }
+
+    return candidates;
+  }
+
+  private buildEnglishEmotionTitleCandidates(config: MusicGenerationConfig): string[] {
+    switch (config.emotionTag) {
+      case EmotionType.HAPPY:
+        return ['Brighter Now', 'Open Light'];
+      case EmotionType.CALM:
+        return ['Slow Breathing', 'Settle Down'];
+      case EmotionType.SAD:
+        return ['Not Gone Yet', 'Soft Missing'];
+      case EmotionType.ENERGETIC:
+        return ['Forward Heat', 'Keep Moving'];
+      case EmotionType.ROMANTIC:
+        return ['Staying Close', 'Afterglow'];
+      case EmotionType.MELANCHOLY:
+        return ['Still Awake', 'Old Echo'];
+      case EmotionType.HOPEFUL:
+        return ['A Little Light', 'Toward Tomorrow'];
+      case EmotionType.ANXIOUS:
+        return ['Let Go Slowly', 'Ease My Chest'];
+      default:
+        return ['Quiet Light', 'This Moment'];
+    }
   }
 
   private hashString(value: string): number {

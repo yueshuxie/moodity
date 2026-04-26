@@ -11,6 +11,8 @@ import {
 import { Music, MusicVisibility, ModerationStatus } from '../../modules/music/entities/music.entity';
 import { MusicGenerationConfig } from '../../providers/music-provider.interface';
 import { MusicProviderFactory } from '../../providers/music-provider.factory';
+import { LLMService } from '../../providers/llm/llm.service';
+import { PromptBuilderService } from '../../modules/music/services/prompt-builder.service';
 import { StorageService } from '../../modules/storage/storage.service';
 import { CreditsService } from '../../modules/credits/credits.service';
 import {
@@ -18,7 +20,7 @@ import {
   ScenePreset,
   getEmotionLabel,
   isValidEmotionType,
-  isValidScenePreset,
+  normalizeScenePresetCode,
 } from '../../common/constants/emotion.constants';
 
 export interface MusicGenerationJobData {
@@ -48,6 +50,8 @@ export class MusicGenerationProcessor extends WorkerHost {
     @InjectRepository(Music)
     private readonly musicRepository: Repository<Music>,
     private readonly providerFactory: MusicProviderFactory,
+    private readonly llmService: LLMService,
+    private readonly promptBuilder: PromptBuilderService,
     private readonly storageService: StorageService,
     private readonly dataSource: DataSource,
     @Inject(forwardRef(() => CreditsService))
@@ -102,12 +106,18 @@ export class MusicGenerationProcessor extends WorkerHost {
             ...advancedConfig,
           };
 
+      const modelInputPrompt = (generationConfig.prompt || '').trim();
+      const modelInputLyrics = (generationConfig.lyrics || '').trim();
+
       const result = await this.providerFactory.generate(generationConfig);
+      const finalPrompt = (result.generationPrompt || modelInputPrompt).trim();
+      const finalLyrics = (result.lyrics?.trim() || modelInputLyrics || '').trim() || null;
 
       generationJob.provider = result.provider;
       generationJob.providerResponse = result.rawResponse;
+      generationJob.generationPrompt = finalPrompt;
+      generationJob.aiInputs = result.aiInputs || null;
 
-      const finalLyrics = result.lyrics?.trim() || generationConfig.lyrics?.trim() || null;
       if (finalLyrics) {
         generationJob.advancedConfig = {
           ...(generationJob.advancedConfig || advancedConfig || {}),
@@ -147,6 +157,14 @@ export class MusicGenerationProcessor extends WorkerHost {
       const normalizedScenePreset = this.normalizeScenePreset(
         generationConfig.scenePreset || scenePreset,
       );
+      const resolvedTitle = await this.resolveMusicTitle(
+        result.title,
+        generationConfig,
+        prompt,
+        finalLyrics || undefined,
+        normalizedEmotionType,
+        normalizedScenePreset,
+      );
       const persistedResolvedConfig = this.buildPersistedResolvedConfig(
         generationConfig,
         finalLyrics || undefined,
@@ -158,8 +176,9 @@ export class MusicGenerationProcessor extends WorkerHost {
 
         const music = transactionalMusicRepository.create({
           authorId: userId,
-          title: result.title || this.generateTitle(prompt, normalizedEmotionType),
+          title: resolvedTitle,
           description: prompt,
+          generationPrompt: finalPrompt,
           lyrics: finalLyrics,
           tags: this.generateTags(prompt, normalizedEmotionType, normalizedScenePreset),
           duration: result.duration,
@@ -202,6 +221,7 @@ export class MusicGenerationProcessor extends WorkerHost {
             moodSceneId: moodSceneId || generationJob.moodSceneId,
             resolvedConfig: persistedResolvedConfig || null,
             cost: result.cost ?? 0,
+            generationPrompt: finalPrompt,
             durationMs: Date.now() - generationJob.createdAt.getTime(),
             completedAt: new Date(),
           },
@@ -277,6 +297,47 @@ export class MusicGenerationProcessor extends WorkerHost {
     return cleanPrompt.slice(0, 10) || '情绪音乐';
   }
 
+  private async resolveMusicTitle(
+    providerTitle: string | undefined,
+    config: MusicGenerationConfig,
+    prompt: string,
+    lyrics: string | undefined,
+    emotionType?: EmotionType,
+    scenePreset?: ScenePreset,
+  ): Promise<string> {
+    const normalizedTitle = this.normalizeMusicTitle(providerTitle);
+    const titleConfig: MusicGenerationConfig = {
+      ...config,
+      prompt,
+      emotionTag: emotionType || config.emotionTag,
+      scenePreset: scenePreset || config.scenePreset,
+      lyrics,
+    };
+
+    if (normalizedTitle && !this.llmService.isGenericSongTitle(normalizedTitle)) {
+      return normalizedTitle;
+    }
+
+    try {
+      return await this.llmService.generateSongTitle(titleConfig, lyrics);
+    } catch (error: any) {
+      this.logger.warn(`Failed to generate refined music title: ${error.message}`);
+      return this.promptBuilder.buildSongTitle(titleConfig, lyrics);
+    }
+  }
+
+  private normalizeMusicTitle(title: string | undefined): string | null {
+    if (!title) {
+      return null;
+    }
+
+    const normalized = title
+      .trim()
+      .replace(/^[\s"'“”‘’《》「」]+|[\s"'“”‘’《》「」。！？!?.,:;]+$/g, '');
+
+    return normalized || null;
+  }
+
   private generateTags(
     prompt: string,
     emotionType?: EmotionType,
@@ -309,6 +370,7 @@ export class MusicGenerationProcessor extends WorkerHost {
       scenePreset: config.scenePreset,
       style: config.style,
       instruments: config.instruments,
+      vocalStyle: config.vocalStyle,
       tempo: config.tempo,
       duration: config.duration,
       bpm: config.bpm,
@@ -356,6 +418,15 @@ export class MusicGenerationProcessor extends WorkerHost {
       '希望': EmotionType.HOPEFUL,
       '治愈': EmotionType.HOPEFUL,
       '焦虑': EmotionType.ANXIOUS,
+      '愤怒': EmotionType.ANGRY,
+      '自信': EmotionType.CONFIDENT,
+      '热血': EmotionType.PASSIONATE,
+      '伤心': EmotionType.HEARTBROKEN,
+      '释然': EmotionType.RELIEVED,
+      '怀旧': EmotionType.NOSTALGIC,
+      '甜蜜': EmotionType.SWEET,
+      '暗黑': EmotionType.DARK,
+      '破碎感': EmotionType.BROKEN,
     };
 
     return chineseToEnglish[emotionTag] || undefined;
@@ -365,34 +436,7 @@ export class MusicGenerationProcessor extends WorkerHost {
    * 规范化场景预设为英文枚举
    */
   private normalizeScenePreset(scenePreset?: string): ScenePreset | undefined {
-    if (!scenePreset) return undefined;
-
-    // 如果已经是有效的英文枚举
-    if (isValidScenePreset(scenePreset)) {
-      return scenePreset as ScenePreset;
-    }
-
-    // 中文到英文的映射
-    const chineseToEnglish: Record<string, ScenePreset> = {
-      '咖啡厅': ScenePreset.COFFEE_SHOP,
-      '咖啡馆': ScenePreset.COFFEE_SHOP,
-      '工作专注': ScenePreset.WORK_FOCUS,
-      '工作': ScenePreset.WORK_FOCUS,
-      '助眠': ScenePreset.SLEEP,
-      '深夜': ScenePreset.SLEEP,
-      '运动': ScenePreset.WORKOUT,
-      '冥想': ScenePreset.MEDITATION,
-      '独处': ScenePreset.MEDITATION,
-      '派对': ScenePreset.PARTY,
-      '周末': ScenePreset.PARTY,
-      '学习': ScenePreset.STUDY,
-      '通勤': ScenePreset.STUDY,
-      '放松': ScenePreset.RELAXATION,
-      '下雨': ScenePreset.RELAXATION,
-      '旅行': ScenePreset.TRAVEL,
-    };
-
-    return chineseToEnglish[scenePreset] || undefined;
+    return normalizeScenePresetCode(scenePreset);
   }
 
   /**

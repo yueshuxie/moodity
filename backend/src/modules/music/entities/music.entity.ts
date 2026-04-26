@@ -98,10 +98,10 @@ export class Music {
   @Index()
   emotionType: EmotionType;
 
-  // 场景预设 (英文枚举)
+  // 场景预设。使用 varchar 保留历史兼容，避免配置型场景调整时被数据库 enum 卡死。
   @Column({
-    type: 'enum',
-    enum: ScenePreset,
+    type: 'varchar',
+    length: 64,
     nullable: true,
   })
   @Index()
@@ -121,6 +121,7 @@ export class Music {
     scenePreset?: string;
     style?: string;
     instruments?: string[];
+    vocalStyle?: string;
     tempo?: string;
     duration?: number;
     bpm?: number;
@@ -182,6 +183,9 @@ export class Music {
 
   @Column({ type: 'decimal', precision: 10, scale: 4, nullable: true })
   generationCost: number;
+
+  @Column({ name: 'generation_prompt', type: 'text', nullable: true })
+  generationPrompt?: string | null;
 
   // 关联
   @OneToMany('MusicVisibilityHistory', 'music')

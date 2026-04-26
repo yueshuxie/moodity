@@ -106,27 +106,34 @@ export class MoodSceneCatalogService {
     }
   }
 
-  async resolveMoodScene(identifier?: string): Promise<ResolvedMoodSceneConfig | null> {
+  async resolveMoodScene(
+    identifier?: string,
+    options?: { includeDisabled?: boolean },
+  ): Promise<ResolvedMoodSceneConfig | null> {
     if (!identifier?.trim()) {
       return null;
     }
 
     const normalizedIdentifier = identifier.trim();
     const isUuidIdentifier = UUID_V4_PATTERN.test(normalizedIdentifier);
+    const includeDisabled = options?.includeDisabled === true;
 
     try {
-      const query = this.moodSceneRepository
-        .createQueryBuilder('moodScene')
-        .where('moodScene.enabled = :enabled', { enabled: true });
+      const query = this.moodSceneRepository.createQueryBuilder('moodScene');
 
       if (isUuidIdentifier) {
-        query.andWhere('(moodScene.id = :identifier OR moodScene.code = :identifier)', {
-          identifier: normalizedIdentifier,
+        query.where('(moodScene.id = :idIdentifier OR moodScene.code = :codeIdentifier)', {
+          idIdentifier: normalizedIdentifier,
+          codeIdentifier: normalizedIdentifier,
         });
       } else {
-        query.andWhere('moodScene.code = :identifier', {
+        query.where('moodScene.code = :identifier', {
           identifier: normalizedIdentifier,
         });
+      }
+
+      if (!includeDisabled) {
+        query.andWhere('moodScene.enabled = :enabled', { enabled: true });
       }
 
       const moodScene = await query.getOne();

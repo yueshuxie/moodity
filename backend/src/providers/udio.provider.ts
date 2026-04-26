@@ -13,6 +13,7 @@ import { LLMService } from './llm/llm.service';
 export class UdioProvider implements IMusicProvider {
   readonly name = 'udio';
   private readonly logger = new Logger(UdioProvider.name);
+  private readonly jobPromptMap = new Map<string, string>();
 
   private readonly apiKey: string;
   private readonly baseUrl: string;
@@ -46,7 +47,11 @@ export class UdioProvider implements IMusicProvider {
     }
 
     const data = await response.json();
-    return data.id || data.jobId;
+    const jobId = data.id || data.jobId;
+    if (jobId && config.prompt) {
+      this.jobPromptMap.set(String(jobId), config.prompt);
+    }
+    return jobId;
   }
 
   async getGenerationStatus(jobId: string): Promise<GenerationStatus> {
@@ -76,7 +81,7 @@ export class UdioProvider implements IMusicProvider {
       status: statusMap[data.status] || 'pending',
       progress: data.progress || 0,
       result: data.status === 'complete'
-        ? await this.mapUdioResult(data)
+        ? await this.mapUdioResult(String(jobId), data)
         : undefined,
       error: data.error,
     };
@@ -143,6 +148,7 @@ export class UdioProvider implements IMusicProvider {
       config,
       'udio',
     );
+    config.prompt = prompt;
 
     return {
       prompt,
@@ -152,7 +158,10 @@ export class UdioProvider implements IMusicProvider {
     };
   }
 
-  private async mapUdioResult(data: any): Promise<MusicGenerationResult> {
+  private async mapUdioResult(
+    jobId: string,
+    data: any,
+  ): Promise<MusicGenerationResult> {
     let audioBuffer: Buffer | undefined;
 
     if (data.song_path || data.audio_url) {
@@ -162,15 +171,21 @@ export class UdioProvider implements IMusicProvider {
       audioBuffer = Buffer.from(arrayBuffer);
     }
 
+    const storedPrompt = jobId ? this.jobPromptMap.get(jobId) : undefined;
+    if (jobId) {
+      this.jobPromptMap.delete(jobId);
+    }
+
     return {
       success: true,
       provider: this.name,
+      generationPrompt: data.prompt || storedPrompt,
       audioBuffer,
       format: 'mp3',
       mimeType: 'audio/mpeg',
       duration: data.song_duration || data.duration || 30,
-      title: data.song_name || data.title,
-      description: data.prompt,
+      title: data.song_name || data.title || storedPrompt?.slice(0, 50),
+      description: data.prompt || storedPrompt,
       tags: data.tags || [],
       cost: this.estimateCost({ prompt: '', duration: data.song_duration }),
       rawResponse: data,

@@ -1,33 +1,57 @@
 import { type RefObject, useState, useRef, useEffect } from "react";
 import { motion } from "motion/react";
 import { ArrowLeft, Mic, Sparkles, ChevronLeft, ChevronRight, Gift } from "lucide-react";
-import { FrontendMusic } from "../config/adapters";
+import { FrontendMusic, NEUTRAL_MUSIC_GRADIENT_CLASS } from "../config/adapters";
 import { useConfig } from "../config/ConfigContext";
+import { getVisualThemeByEmotionCode, getVisualThemeByThemeId } from "../config/theme-manifest";
 import { Waveform } from "../components/Waveform";
 import { useNavigate, useLocation } from "react-router";
 import { usePlayer } from "../contexts/PlayerContext";
 import { useAuth } from "../contexts/AuthContext";
-import { useUserCredits } from "../contexts/CreditsContext";
+import { useUserCredits, useCredits } from "../contexts/CreditsContext";
 import { useAtom } from "jotai";
 import { showInsufficientCreditsAtom } from "../contexts/CreditsContext";
 import { toast } from "sonner";
 import { LoginRequiredDialog } from "../components/LoginRequiredDialog";
 import {
-  createMusicAndWaitForCompletion,
   extractRequestedDurationSeconds,
   fetchRecentMyMusicForGenerationFallback,
+  startMusicGeneration,
+  waitForGeneratedMusic,
 } from "../services/musicGeneration";
+import {
+  FORM_LIMITS,
+  sanitizePromptInput,
+  validateCreationPrompt,
+} from "../services/formValidation";
+import { clearCreationDraft, loadCreationDraft, saveCreationDraft } from "../services/creationDraft";
+import {
+  clearActiveGenerationSession,
+  loadActiveGenerationSession,
+  saveActiveGenerationSession,
+} from "../services/generationSession";
 
 interface AdvancedDraft {
   input: string;
   emotion: string | null;
   scenario: string | null;
   style: string | null;
-  instrument: string | null;
+  instruments: string[];
+  instrument?: string | null;
+  vocalStyle: string | null;
   tempo: string | null;
 }
 
-const DEFAULT_LONG_SONG_DURATION_SECONDS = 180;
+const VOCAL_STYLE_OPTIONS = [
+  { code: "auto", label: "随机声音", icon: "🎲" },
+  { code: "male", label: "男声演唱", icon: "🎤" },
+  { code: "female", label: "女声演唱", icon: "🎙️" },
+  { code: "rap", label: "说唱", icon: "🔥" },
+  { code: "choir", label: "合唱", icon: "👥" },
+  { code: "deep", label: "低沉嗓音", icon: "🌑" },
+  { code: "child", label: "童声", icon: "🧒" },
+  { code: "instrumental", label: "纯音乐", icon: "🎼" },
+] as const;
 
 function resolveOptionCode<T extends { code: string; label: string }>(
   options: T[],
@@ -37,12 +61,49 @@ function resolveOptionCode<T extends { code: string; label: string }>(
   return options.find((option) => option.code === value || option.label === value)?.code || value;
 }
 
+function resolveOptionCodes<T extends { code: string; label: string }>(
+  options: T[],
+  values: string | string[] | null | undefined,
+): string[] {
+  const valueList = Array.isArray(values) ? values : values ? [values] : [];
+  return Array.from(
+    new Set(
+      valueList
+        .map((value) => resolveOptionCode(options, value))
+        .filter((value): value is string => Boolean(value)),
+    ),
+  );
+}
+
+function areStringArraysEqual(first: string[], second: string[]): boolean {
+  return (
+    first.length === second.length &&
+    first.every((value, index) => value === second[index])
+  );
+}
+
+function formatGenerationElapsed(seconds: number): string {
+  if (seconds < 60) {
+    return `${seconds}秒`;
+  }
+
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = seconds % 60;
+  return `${minutes}分${remainingSeconds.toString().padStart(2, "0")}秒`;
+}
+
+function buildGenerationDisplayTitle(text: string, fallback: string): string {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  return normalized || fallback;
+}
+
 export function CreateFormAdvanced() {
   const navigate = useNavigate();
   const location = useLocation();
   const { setPlaylist } = usePlayer();
   const { isAuthenticated, user } = useAuth();
   const { credits, spendCredits } = useUserCredits();
+  const { getCreateMusicCost } = useCredits();
   const [, setShowInsufficientCredits] = useAtom(showInsufficientCreditsAtom);
   const [showLoginDialog, setShowLoginDialog] = useState(false);
   const { emotions, scenes, styles, instruments, tempos, moodScenes } = useConfig();
@@ -53,8 +114,10 @@ export function CreateFormAdvanced() {
         presetId?: string | null;
         isCustomized?: boolean;
         customConfig?: AdvancedDraft | null;
+        resumeFromCreateHome?: boolean;
       }
     | undefined;
+  const shouldReturnToCreateHome = Boolean(routeState?.resumeFromCreateHome);
 
   // 从 location.state 获取预设场景（如果从简化页面跳转过来）
   const presetId = routeState?.presetId;
@@ -62,13 +125,16 @@ export function CreateFormAdvanced() {
     ? moodScenes.find((p) => p.code === presetId)
     : null;
   const existingCustomConfig = routeState?.customConfig ?? null;
+  const savedDraft = !routeState ? loadCreationDraft(user?.id) : null;
 
   const defaultDraft: AdvancedDraft = {
     input: "",
     emotion: resolveOptionCode(emotions, preset?.defaults.emotion || null),
     scenario: resolveOptionCode(scenes, preset?.defaults.scene || null),
     style: resolveOptionCode(styles, preset?.defaults.style || null),
+    instruments: resolveOptionCodes(instruments, preset?.defaults.instrument || null),
     instrument: resolveOptionCode(instruments, preset?.defaults.instrument || null),
+    vocalStyle: null,
     tempo: resolveOptionCode(tempos, preset?.defaults.tempo || null),
   };
   const initialDraft: AdvancedDraft = existingCustomConfig
@@ -78,14 +144,42 @@ export function CreateFormAdvanced() {
         emotion: resolveOptionCode(emotions, existingCustomConfig.emotion),
         scenario: resolveOptionCode(scenes, existingCustomConfig.scenario),
         style: resolveOptionCode(styles, existingCustomConfig.style),
+        instruments: resolveOptionCodes(
+          instruments,
+          existingCustomConfig.instruments?.length
+            ? existingCustomConfig.instruments
+            : existingCustomConfig.instrument,
+        ),
         instrument: resolveOptionCode(instruments, existingCustomConfig.instrument),
+        vocalStyle: existingCustomConfig.vocalStyle || null,
         tempo: resolveOptionCode(tempos, existingCustomConfig.tempo),
       }
+    : savedDraft?.customConfig
+      ? {
+          ...defaultDraft,
+          input: savedDraft.customConfig.input || savedDraft.input || defaultDraft.input,
+          emotion: resolveOptionCode(emotions, savedDraft.customConfig.emotion),
+          scenario: resolveOptionCode(scenes, savedDraft.customConfig.scenario),
+          style: resolveOptionCode(styles, savedDraft.customConfig.style),
+          instruments: resolveOptionCodes(
+            instruments,
+            savedDraft.customConfig.instruments?.length
+              ? savedDraft.customConfig.instruments
+              : savedDraft.customConfig.instrument,
+          ),
+          instrument: resolveOptionCode(instruments, savedDraft.customConfig.instrument),
+          vocalStyle: savedDraft.customConfig.vocalStyle || null,
+          tempo: resolveOptionCode(tempos, savedDraft.customConfig.tempo),
+        }
     : defaultDraft;
 
   // 根据预设场景初始化选择状态
   const [input, setInput] = useState(initialDraft.input);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [generationStartedAt, setGenerationStartedAt] = useState<number | null>(null);
+  const [generationElapsedSeconds, setGenerationElapsedSeconds] = useState(0);
+  const [resumedGenerationThemeGradient, setResumedGenerationThemeGradient] =
+    useState<string | null>(null);
   const [selectedEmotion, setSelectedEmotion] = useState<string | null>(
     initialDraft.emotion
   );
@@ -95,8 +189,11 @@ export function CreateFormAdvanced() {
   const [selectedStyle, setSelectedStyle] = useState<string | null>(
     initialDraft.style
   );
-  const [selectedInstrument, setSelectedInstrument] = useState<string | null>(
-    initialDraft.instrument
+  const [selectedInstruments, setSelectedInstruments] = useState<string[]>(
+    initialDraft.instruments
+  );
+  const [selectedVocalStyle, setSelectedVocalStyle] = useState<string | null>(
+    initialDraft.vocalStyle
   );
   const [selectedTempo, setSelectedTempo] = useState<string | null>(
     initialDraft.tempo
@@ -108,6 +205,8 @@ export function CreateFormAdvanced() {
   const styleScrollRef = useRef<HTMLDivElement>(null);
   const instrumentScrollRef = useRef<HTMLDivElement>(null);
   const tempoScrollRef = useRef<HTMLDivElement>(null);
+  const generationAbortControllerRef = useRef<AbortController | null>(null);
+  const isMountedRef = useRef(true);
 
   // 滚动状态
   const [showEmotionLeftArrow, setShowEmotionLeftArrow] = useState(false);
@@ -189,22 +288,37 @@ export function CreateFormAdvanced() {
     emotion: selectedEmotion,
     scenario: selectedScenario,
     style: selectedStyle,
-    instrument: selectedInstrument,
+    instruments: selectedInstruments,
+    instrument: selectedInstruments[0] || null,
+    vocalStyle: selectedVocalStyle,
     tempo: selectedTempo,
   };
 
   const selectedEmotionOption = selectedEmotion
     ? emotions.find((emotion) => emotion.code === selectedEmotion)
     : null;
+  const selectedEmotionTheme =
+    getVisualThemeByThemeId(selectedEmotionOption?.themeConfig?.themeId) ||
+    getVisualThemeByEmotionCode(selectedEmotionOption?.code);
+  const activeGenerationThemeGradient =
+    selectedEmotionTheme?.gradientClass || resumedGenerationThemeGradient || null;
+  const hasGenerationTheme = Boolean(activeGenerationThemeGradient);
+  const pageGradient = activeGenerationThemeGradient || "from-white via-white to-white";
   const selectedScenarioOption = selectedScenario
     ? scenes.find((scene) => scene.code === selectedScenario)
     : null;
   const selectedStyleOption = selectedStyle
     ? styles.find((style) => style.code === selectedStyle)
     : null;
-  const selectedInstrumentOption = selectedInstrument
-    ? instruments.find((instrument) => instrument.code === selectedInstrument)
-    : null;
+  const selectedInstrumentLabel =
+    selectedInstruments.length > 0
+      ? selectedInstruments
+          .map((code) => instruments.find((instrument) => instrument.code === code)?.label || code)
+          .join("、")
+      : null;
+  const selectedVocalStyleOption =
+    VOCAL_STYLE_OPTIONS.find((option) => option.code === (selectedVocalStyle || "auto")) ||
+    VOCAL_STYLE_OPTIONS[0];
   const selectedTempoOption = selectedTempo
     ? tempos.find((tempo) => tempo.code === selectedTempo)
     : null;
@@ -214,7 +328,8 @@ export function CreateFormAdvanced() {
     currentDraft.emotion !== defaultDraft.emotion ||
     currentDraft.scenario !== defaultDraft.scenario ||
     currentDraft.style !== defaultDraft.style ||
-    currentDraft.instrument !== defaultDraft.instrument ||
+    !areStringArraysEqual(currentDraft.instruments, defaultDraft.instruments) ||
+    currentDraft.vocalStyle !== defaultDraft.vocalStyle ||
     currentDraft.tempo !== defaultDraft.tempo;
 
   const renderSectionTitle = (title: string, selectedLabel?: string | null) => (
@@ -231,6 +346,11 @@ export function CreateFormAdvanced() {
   );
 
   const handleBack = () => {
+    if (isGenerating && shouldReturnToCreateHome) {
+      navigate("/create", { replace: true });
+      return;
+    }
+
     navigate("/create/new", {
       replace: true,
       state: {
@@ -241,7 +361,72 @@ export function CreateFormAdvanced() {
     });
   };
 
+  const resetGenerationState = () => {
+    setIsGenerating(false);
+    setGenerationStartedAt(null);
+    setGenerationElapsedSeconds(0);
+    setResumedGenerationThemeGradient(null);
+  };
+
+  const handleCompletedGeneration = async (
+    generatedMusic: FrontendMusic | null,
+  ) => {
+    clearCreationDraft(user?.id);
+
+    const normalizedGeneratedMusic: FrontendMusic | null = generatedMusic
+      ? {
+          ...generatedMusic,
+          author: generatedMusic.author || user?.name || "我",
+          authorId: generatedMusic.authorId || user?.id || generatedMusic.authorId,
+          authorAvatar: generatedMusic.authorAvatar || user?.avatar,
+          visibility: generatedMusic.visibility || "private",
+          emotionType: generatedMusic.emotionType || selectedEmotion || undefined,
+          emotionLabel:
+            generatedMusic.emotionLabel || selectedEmotionOption?.label || undefined,
+          emotionColor:
+            generatedMusic.emotionColor ||
+            selectedEmotionTheme?.gradientClass ||
+            NEUTRAL_MUSIC_GRADIENT_CLASS,
+        }
+      : null;
+
+    const buildRecentPlaylist = async () => {
+      let recentMusic: FrontendMusic[] = [];
+
+      try {
+        recentMusic = await fetchRecentMyMusicForGenerationFallback(20);
+      } catch {
+        // Ignore fallback failure and continue with current generated music only
+      }
+
+      if (normalizedGeneratedMusic) {
+        const merged = recentMusic.filter(
+          (music) => music.id !== normalizedGeneratedMusic.id,
+        );
+        const nextPlaylist = [normalizedGeneratedMusic, ...merged];
+        setPlaylist(nextPlaylist, 0, "create", "最近创作");
+        return;
+      }
+
+      if (recentMusic.length > 0) {
+        setPlaylist(recentMusic, 0, "create", "最近创作");
+      }
+    };
+
+    await buildRecentPlaylist();
+  };
+
   const handleGenerate = async () => {
+    if (isGenerating) {
+      return;
+    }
+
+    const inputValidation = validateCreationPrompt(input);
+    if (inputValidation.error) {
+      toast.error(inputValidation.error);
+      return;
+    }
+
     if (!isAuthenticated) {
       setShowLoginDialog(true);
       return;
@@ -253,79 +438,215 @@ export function CreateFormAdvanced() {
       return;
     }
 
+    const generationStartedAt = Date.now();
     setIsGenerating(true);
+    setGenerationStartedAt(generationStartedAt);
+    setGenerationElapsedSeconds(0);
+
+    const abortController = new AbortController();
+    generationAbortControllerRef.current = abortController;
 
     try {
+      const safeInput = sanitizePromptInput(
+        inputValidation.value,
+        FORM_LIMITS.creationPromptMaxLength,
+      );
+
       // Build prompt from selections
       const parts: string[] = [];
-      if (input.trim()) parts.push(input.trim());
+      if (safeInput.trim()) parts.push(safeInput.trim());
       if (selectedEmotionOption) parts.push(`情绪: ${selectedEmotionOption.label}`);
       if (selectedScenarioOption) parts.push(`场景: ${selectedScenarioOption.label}`);
       const prompt = parts.join(', ') || '随机创作';
       const requestedDuration =
-        extractRequestedDurationSeconds(input) ||
-        preset?.defaults.duration ||
-        DEFAULT_LONG_SONG_DURATION_SECONDS;
+        extractRequestedDurationSeconds(safeInput) ||
+        preset?.defaults.duration;
+      const advancedConfigCandidate = {
+        style: selectedStyle || undefined,
+        instruments: selectedInstruments.length > 0 ? selectedInstruments : undefined,
+        vocalStyle: selectedVocalStyle || undefined,
+        tempo: selectedTempo || undefined,
+        duration: requestedDuration,
+      };
+      const advancedConfig = Object.fromEntries(
+        Object.entries(advancedConfigCandidate).filter(([, value]) => value !== undefined),
+      );
+      const resolvedAdvancedConfig =
+        Object.keys(advancedConfig).length > 0 ? advancedConfig : undefined;
 
       // Create music generation job
-      const generatedMusic = await createMusicAndWaitForCompletion({
+      const generationPayload = {
         prompt,
         emotionTag: selectedEmotion || undefined,
         scenePreset: selectedScenario || undefined,
-        advancedConfig: {
-          style: selectedStyle || undefined,
-          instruments: selectedInstrument ? [selectedInstrument] : undefined,
-          tempo: selectedTempo || undefined,
-          duration: requestedDuration,
+        advancedConfig: resolvedAdvancedConfig,
+      };
+      const jobId = await startMusicGeneration(generationPayload);
+
+      saveActiveGenerationSession(
+        {
+          jobId,
+          startedAt: generationStartedAt,
+          route: "/create/advanced",
+          displayTitle: buildGenerationDisplayTitle(
+            safeInput || selectedStyleOption?.label || "新作品",
+            "新作品",
+          ),
+          templateName: selectedScenarioOption?.label || "自由创作",
+          themeGradient: selectedEmotionTheme?.gradientClass || null,
         },
+        user?.id,
+      );
+
+      const generatedMusic = await waitForGeneratedMusic(jobId, {
+        signal: abortController.signal,
       });
+
+      if (abortController.signal.aborted || !isMountedRef.current) {
+        return;
+      }
 
       // Spend credits
       await spendCredits(1, "创作音乐");
+      if (abortController.signal.aborted || !isMountedRef.current) {
+        return;
+      }
+      clearActiveGenerationSession(user?.id);
 
-      setIsGenerating(false);
+      await handleCompletedGeneration(generatedMusic);
 
-      const normalizedGeneratedMusic: FrontendMusic | null = generatedMusic
-        ? {
-            ...generatedMusic,
-            author: generatedMusic.author || user?.name || "我",
-            authorId: generatedMusic.authorId || user?.id || generatedMusic.authorId,
-            authorAvatar: generatedMusic.authorAvatar || user?.avatar,
-            visibility: generatedMusic.visibility || "private",
-          }
-        : null;
+      if (abortController.signal.aborted || !isMountedRef.current) {
+        return;
+      }
 
-      const buildRecentPlaylist = async () => {
-        let recentMusic: FrontendMusic[] = [];
+      resetGenerationState();
+      navigate("/play");
+    } catch (error: any) {
+      if (error?.name === "AbortError") {
+        return;
+      }
+      if (!isMountedRef.current) {
+        return;
+      }
+      clearActiveGenerationSession(user?.id);
+      resetGenerationState();
+      toast.error(error.message || "生成失败，请重试");
+    } finally {
+      if (generationAbortControllerRef.current === abortController) {
+        generationAbortControllerRef.current = null;
+      }
+    }
+  };
 
-        try {
-          recentMusic = await fetchRecentMyMusicForGenerationFallback(20);
-        } catch {
-          // Ignore fallback failure and continue with current generated music only
-        }
+  useEffect(() => {
+    isMountedRef.current = true;
 
-        if (normalizedGeneratedMusic) {
-          const merged = recentMusic.filter(
-            (music) => music.id !== normalizedGeneratedMusic.id,
-          );
-          const nextPlaylist = [normalizedGeneratedMusic, ...merged];
-          setPlaylist(nextPlaylist, 0, "create", "最近创作");
+    return () => {
+      isMountedRef.current = false;
+      generationAbortControllerRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    const activeSession = loadActiveGenerationSession(user?.id);
+    if (!activeSession || activeSession.route !== "/create/advanced") {
+      return;
+    }
+
+    const abortController = new AbortController();
+    generationAbortControllerRef.current = abortController;
+    setIsGenerating(true);
+    setGenerationStartedAt(activeSession.startedAt);
+    setGenerationElapsedSeconds(
+      Math.max(0, Math.floor((Date.now() - activeSession.startedAt) / 1000)),
+    );
+    setResumedGenerationThemeGradient(activeSession.themeGradient ?? null);
+
+    void waitForGeneratedMusic(activeSession.jobId, {
+      signal: abortController.signal,
+    })
+      .then(async (generatedMusic) => {
+        if (abortController.signal.aborted || !isMountedRef.current) {
           return;
         }
 
-        if (recentMusic.length > 0) {
-          setPlaylist(recentMusic, 0, "create", "最近创作");
+        clearActiveGenerationSession(user?.id);
+        await handleCompletedGeneration(generatedMusic);
+
+        if (abortController.signal.aborted || !isMountedRef.current) {
+          return;
         }
-      };
 
-      await buildRecentPlaylist();
+        resetGenerationState();
+        navigate("/play");
+      })
+      .catch((error: unknown) => {
+        if (
+          abortController.signal.aborted ||
+          (error as { name?: string } | null)?.name === "AbortError" ||
+          !isMountedRef.current
+        ) {
+          return;
+        }
 
-      navigate("/play");
-    } catch (error: any) {
-      setIsGenerating(false);
-      toast.error(error.message || "生成失败，请重试");
+        clearActiveGenerationSession(user?.id);
+        resetGenerationState();
+        toast.error(
+          error instanceof Error ? error.message : "生成失败，请重试",
+        );
+      })
+      .finally(() => {
+        if (generationAbortControllerRef.current === abortController) {
+          generationAbortControllerRef.current = null;
+        }
+      });
+
+    return () => {
+      abortController.abort();
+    };
+  // Selected options come from the persisted draft on mount; this effect resumes the stored job for the advanced route.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigate, user?.id]);
+
+  useEffect(() => {
+    if (!isGenerating || !generationStartedAt) {
+      return;
     }
-  };
+
+    setGenerationElapsedSeconds(
+      Math.max(0, Math.floor((Date.now() - generationStartedAt) / 1000)),
+    );
+
+    const timer = window.setInterval(() => {
+      setGenerationElapsedSeconds(
+        Math.max(0, Math.floor((Date.now() - generationStartedAt) / 1000)),
+      );
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [isGenerating, generationStartedAt]);
+
+  useEffect(() => {
+    saveCreationDraft(
+      {
+        input,
+        presetId: presetId || savedDraft?.presetId || null,
+        customConfig: currentDraft,
+      },
+      user?.id,
+    );
+  }, [
+    input,
+    selectedEmotion,
+    selectedScenario,
+    selectedStyle,
+    selectedInstruments,
+    selectedVocalStyle,
+    selectedTempo,
+    presetId,
+    savedDraft?.presetId,
+    user?.id,
+  ]);
 
   const charCount = input.length;
   const getEmotionButtonClass = (isSelected: boolean, colorClass: string) =>
@@ -350,20 +671,58 @@ export function CreateFormAdvanced() {
   }, [isGenerating]);
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div
+      className={
+        isGenerating
+          ? `min-h-screen bg-gradient-to-br ${pageGradient}`
+          : "min-h-screen bg-gray-50"
+      }
+    >
       {/* Header */}
-      <div className="sticky top-0 bg-white z-10 px-6 py-4 flex items-center border-b border-gray-200 flex-shrink-0">
+      <div
+        className={`sticky top-0 z-10 px-6 py-4 flex items-center border-b flex-shrink-0 ${
+          isGenerating
+            ? hasGenerationTheme
+              ? "bg-black/10 backdrop-blur-md border-white/10"
+              : "bg-white/60 backdrop-blur-md border-slate-200/70"
+            : "bg-white border-gray-200"
+        }`}
+      >
         <button
           onClick={handleBack}
-          className="p-2 hover:bg-gray-100 rounded-full transition-colors"
+          className={`p-2 rounded-full transition-colors ${
+            isGenerating
+              ? hasGenerationTheme
+                ? "hover:bg-white/10"
+                : "hover:bg-slate-200/70"
+              : "hover:bg-gray-100"
+          }`}
         >
-          <ArrowLeft className="w-6 h-6 text-gray-900" />
+          <ArrowLeft
+            className={`w-6 h-6 ${
+              isGenerating
+                ? hasGenerationTheme
+                  ? "text-white"
+                  : "text-slate-900"
+                : "text-gray-900"
+            }`}
+          />
         </button>
-        <h1 className="ml-4 text-lg font-semibold text-gray-900">详细配置</h1>
+        <h1
+          className={`ml-4 text-lg font-semibold ${
+            isGenerating
+              ? hasGenerationTheme
+                ? "text-white"
+                : "text-slate-900"
+              : "text-gray-900"
+          }`}
+        >
+          详细配置
+        </h1>
       </div>
 
       {/* Main Content */}
-      <div className="px-6 py-6">
+      <div className={`px-6 py-6 ${isGenerating ? "min-h-[calc(100dvh-72px)]" : ""}`}>
         {!isGenerating ? (
           <div className="space-y-6">
             {/* 显示当前预设场景（如果有） */}
@@ -384,9 +743,9 @@ export function CreateFormAdvanced() {
               </div>
             )}
 
-            {/* 1. 选择情绪 */}
+            {/* 1. 情绪 */}
             <div>
-              {renderSectionTitle("选择情绪", selectedEmotionOption?.label)}
+              {renderSectionTitle("情绪", selectedEmotionOption?.label)}
               <div className="relative">
                 {showEmotionLeftArrow && (
                   <button
@@ -430,9 +789,9 @@ export function CreateFormAdvanced() {
               </div>
             </div>
 
-            {/* 2. 选择场景 */}
+            {/* 2. 选择使用场景 */}
             <div>
-              {renderSectionTitle("选择场景", selectedScenarioOption?.label)}
+              {renderSectionTitle("使用场景", selectedScenarioOption?.label)}
               <div className="relative">
                 {showScenarioLeftArrow && (
                   <button
@@ -487,32 +846,41 @@ export function CreateFormAdvanced() {
               </div>
             </div>
 
-            {/* 3. 描述此刻心情或场景 */}
+            {/* 3. 提示词 */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                描述此刻心情或场景{" "}
+                提示词{" "}
                 <span className="text-xs text-gray-400">（可选）</span>
               </label>
               <div className="relative">
                 <textarea
                   value={input}
-                  onChange={(e) => setInput(e.target.value)}
+                  onChange={(e) =>
+                    setInput(
+                      sanitizePromptInput(
+                        e.target.value,
+                        FORM_LIMITS.creationPromptMaxLength,
+                      ),
+                    )
+                  }
                   placeholder="例如：又是一个睡不着的凌晨三点..."
                   className="w-full h-32 px-4 py-3 text-base border-2 border-gray-200 rounded-2xl focus:outline-none focus:border-indigo-500 resize-none"
-                  maxLength={500}
+                  maxLength={FORM_LIMITS.creationPromptMaxLength}
                 />
                 <button className="absolute right-4 bottom-4 p-2 bg-indigo-100 text-indigo-600 rounded-full hover:bg-indigo-200 transition-colors">
                   <Mic className="w-5 h-5" />
                 </button>
               </div>
               <div className="flex items-center justify-end mt-2">
-                <p className="text-xs text-gray-500">{charCount}/500</p>
+                <p className="text-xs text-gray-500">
+                  {charCount}/{FORM_LIMITS.creationPromptMaxLength}
+                </p>
               </div>
             </div>
 
-            {/* 4. 选择音乐风格 */}
+            {/* 4. 音乐风格 */}
             <div>
-              {renderSectionTitle("选择音乐风格", selectedStyleOption?.label)}
+              {renderSectionTitle("音乐风格", selectedStyleOption?.label)}
               <div className="relative">
                 {showStyleLeftArrow && (
                   <button
@@ -565,9 +933,9 @@ export function CreateFormAdvanced() {
               </div>
             </div>
 
-            {/* 5. 选择乐器 */}
+            {/* 5. 乐器 */}
             <div>
-              {renderSectionTitle("选择乐器", selectedInstrumentOption?.label)}
+              {renderSectionTitle("乐器", selectedInstrumentLabel)}
               <div className="relative">
                 {showInstrumentLeftArrow && (
                   <button
@@ -587,14 +955,14 @@ export function CreateFormAdvanced() {
                     <button
                       key={instrument.code}
                       onClick={() =>
-                        setSelectedInstrument(
-                          selectedInstrument === instrument.code
-                            ? null
-                            : instrument.code
+                        setSelectedInstruments((current) =>
+                          current.includes(instrument.code)
+                            ? current.filter((code) => code !== instrument.code)
+                            : [...current, instrument.code],
                         )
                       }
                       className={`flex-shrink-0 flex items-center gap-2 px-4 py-2 border-2 rounded-xl transition-all ${
-                        selectedInstrument === instrument.code
+                        selectedInstruments.includes(instrument.code)
                           ? "border-rose-500 bg-rose-500 shadow-[0_8px_18px_rgba(244,63,94,0.16)] ring-1 ring-rose-200/50"
                           : "bg-white border-slate-200/80 shadow-[0_3px_10px_rgba(15,23,42,0.05)] hover:border-rose-300 hover:bg-rose-50 hover:shadow-[0_8px_18px_rgba(244,63,94,0.08)]"
                       }`}
@@ -602,7 +970,7 @@ export function CreateFormAdvanced() {
                       <span className="text-lg">{instrument.icon}</span>
                       <span
                         className={`text-sm font-medium ${
-                          selectedInstrument === instrument.code
+                          selectedInstruments.includes(instrument.code)
                             ? "text-white"
                             : "text-gray-700"
                         }`}
@@ -624,9 +992,46 @@ export function CreateFormAdvanced() {
               </div>
             </div>
 
-            {/* 6. 选择节奏快慢 */}
+            {/* 6. 声音表现 */}
             <div>
-              {renderSectionTitle("选择节奏快慢", selectedTempoOption?.label)}
+              {renderSectionTitle("声音表现", selectedVocalStyleOption.label)}
+              <div className="-mx-1 px-1">
+                <div
+                  className="flex gap-2 overflow-x-auto scrollbar-hide pt-1 pb-3"
+                  style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
+                >
+                  {VOCAL_STYLE_OPTIONS.map((option) => {
+                    const isSelected = (selectedVocalStyle || "auto") === option.code;
+                    return (
+                      <button
+                        key={option.code}
+                        onClick={() =>
+                          setSelectedVocalStyle(option.code === "auto" ? null : option.code)
+                        }
+                        className={`flex-shrink-0 flex items-center gap-2 px-4 py-2 border-2 rounded-xl transition-all ${
+                          isSelected
+                            ? "border-sky-500 bg-sky-500 shadow-[0_8px_18px_rgba(14,165,233,0.16)] ring-1 ring-sky-200/50"
+                            : "bg-white border-slate-200/80 shadow-[0_3px_10px_rgba(15,23,42,0.05)] hover:border-sky-300 hover:bg-sky-50 hover:shadow-[0_8px_18px_rgba(14,165,233,0.08)]"
+                        }`}
+                      >
+                        <span className="text-lg">{option.icon}</span>
+                        <span
+                          className={`text-sm font-medium ${
+                            isSelected ? "text-white" : "text-gray-700"
+                          }`}
+                        >
+                          {option.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* 7. 节奏快慢 */}
+            <div>
+              {renderSectionTitle("节奏快慢", selectedTempoOption?.label)}
               <div className="relative">
                 {showTempoLeftArrow && (
                   <button
@@ -706,24 +1111,63 @@ export function CreateFormAdvanced() {
               }}
               className="mb-6"
             >
-              <Sparkles className="w-16 h-16 text-indigo-600" />
+              <Sparkles
+                className={`w-16 h-16 ${
+                  hasGenerationTheme ? "text-white drop-shadow-lg" : "text-indigo-600"
+                }`}
+              />
             </motion.div>
 
             <div className="w-full max-w-xs mb-4">
-              <Waveform isPlaying={true} color="bg-indigo-600" size="lg" />
+              <Waveform
+                isPlaying={true}
+                color={hasGenerationTheme ? "bg-white" : "bg-indigo-600"}
+                size="lg"
+              />
             </div>
 
-            <p className="text-lg font-medium text-gray-900 mb-2">
+            <p
+              className={`text-lg font-medium mb-2 ${
+                hasGenerationTheme
+                  ? "text-white drop-shadow-md"
+                  : "text-gray-900"
+              }`}
+            >
               正在理解你的情绪...
             </p>
-            <p className="text-sm text-gray-600">��你的专属音乐</p>
+            <p
+              className={`text-sm ${
+                hasGenerationTheme
+                  ? "text-white/90 drop-shadow-md"
+                  : "text-gray-600"
+              }`}
+            >
+              正在生成你的专属音乐
+            </p>
+            <p
+              className={`mt-2 text-xs ${
+                hasGenerationTheme
+                  ? "text-white/80 drop-shadow-md"
+                  : "text-gray-500"
+              }`}
+            >
+              已耗时 {formatGenerationElapsed(generationElapsedSeconds)}
+            </p>
 
-            <div className="mt-6 w-48 h-1.5 bg-gray-200 rounded-full overflow-hidden">
+            <div
+              className={`mt-6 relative w-48 h-1.5 rounded-full overflow-hidden ${
+                hasGenerationTheme ? "bg-white/30" : "bg-gray-200"
+              }`}
+            >
               <motion.div
-                className="h-full bg-indigo-600"
-                initial={{ width: "0%" }}
-                animate={{ width: "100%" }}
-                transition={{ duration: 3, ease: "easeInOut" }}
+                className={`absolute inset-y-0 left-0 rounded-full ${
+                  hasGenerationTheme
+                    ? "bg-gradient-to-r from-white/15 via-white to-white/15"
+                    : "bg-gradient-to-r from-indigo-500/15 via-indigo-600 to-indigo-500/15"
+                }`}
+                style={{ width: "42%" }}
+                animate={{ x: ["-120%", "260%"] }}
+                transition={{ duration: 1.2, repeat: Infinity, ease: "linear" }}
               />
             </div>
           </motion.div>
@@ -772,7 +1216,7 @@ export function CreateFormAdvanced() {
                 <span className={`text-xs ${
                   totalCredits < 5 ? 'text-amber-600' : 'text-indigo-600'
                 }`}>
-                  创作消耗 1 个
+                  创作消耗 {getCreateMusicCost()} 个
                 </span>
                 <ChevronRight className={`w-3.5 h-3.5 ${
                   totalCredits < 5 ? 'text-amber-400' : 'text-indigo-400'
@@ -783,17 +1227,23 @@ export function CreateFormAdvanced() {
 
           <motion.button
             onClick={handleGenerate}
-            disabled={totalCredits === 0}
+            disabled={totalCredits === 0 || isGenerating}
             className={`w-full py-4 rounded-2xl font-semibold text-lg transition-all shadow-lg ${
               totalCredits === 0
                 ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                : isGenerating
+                  ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
                 : 'bg-indigo-600 text-white hover:bg-indigo-700'
             }`}
-            whileTap={totalCredits > 0 ? { scale: 0.98 } : {}}
+            whileTap={totalCredits > 0 && !isGenerating ? { scale: 0.98 } : {}}
           >
             <span className="flex items-center justify-center gap-2">
               <Sparkles className="w-5 h-5" />
-              {totalCredits === 0 ? '灵感值不足' : '生成音乐'}
+              {isGenerating
+                ? "生成中..."
+                : totalCredits === 0
+                  ? '灵感值不足'
+                  : '生成音乐'}
             </span>
           </motion.button>
         </div>

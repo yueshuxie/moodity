@@ -11,6 +11,7 @@ import {
 } from 'typeorm';
 import { User } from '../../user/entities/user.entity';
 import { Music } from './music.entity';
+import { MusicGenerationAIInputs } from '../../../providers/music-provider.interface';
 
 export enum GenerationJobStatus {
   QUEUED = 'queued',
@@ -65,6 +66,7 @@ export class MusicGenerationJob {
   advancedConfig: {
     style?: string;
     instruments?: string[];
+    vocalStyle?: string;
     tempo?: string;
     duration?: number;
     bpm?: number;
@@ -87,6 +89,7 @@ export class MusicGenerationJob {
     scenePreset?: string;
     style?: string;
     instruments?: string[];
+    vocalStyle?: string;
     tempo?: string;
     duration?: number;
     bpm?: number;
@@ -109,6 +112,12 @@ export class MusicGenerationJob {
 
   @Column({ type: 'jsonb', nullable: true })
   providerResponse: any;
+
+  @Column({ type: 'text', nullable: true })
+  generationPrompt?: string | null;
+
+  @Column({ name: 'ai_inputs', type: 'jsonb', nullable: true })
+  aiInputs?: MusicGenerationAIInputs | null;
 
   // 成本与时间
   @Column({ type: 'decimal', precision: 10, scale: 4, nullable: true })

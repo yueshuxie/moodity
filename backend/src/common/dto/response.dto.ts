@@ -126,7 +126,7 @@ export class SendVerificationCodeResponseDto {
 
   @ApiPropertyOptional({
     example: '123456',
-    description: '验证码（仅开发模式返回）'
+    description: '验证码（仅开发模式且启用 EMAIL_DEV_RETURN_CODE 时返回）'
   })
   code?: string;
 
@@ -241,6 +241,14 @@ export class GeneratedMusicSummaryDto {
   lyrics?: string | null;
 
   @ApiPropertyOptional({
+    example: 'uplifting dreamy cinematic instrumental with gentle piano and soft ambient textures',
+    description: '真实下发给生成模型的最终 prompt（用于复盘和后续优化）',
+    type: String,
+    nullable: true,
+  })
+  generationPrompt?: string | null;
+
+  @ApiPropertyOptional({
     example: '7a90f53a-7f70-4773-a1e8-ec86dfd9264a',
     description: '情绪场景预设组合 ID',
     type: String,
@@ -257,10 +265,10 @@ export class GeneratedMusicSummaryDto {
   @ApiPropertyOptional({ example: '思念', description: '情绪标签（本地化）' })
   emotionLabel?: string | null;
 
-  @ApiPropertyOptional({ example: 'coffee_shop', description: '场景预设（英文）' })
+  @ApiPropertyOptional({ example: 'cafe_restaurant', description: '场景预设（英文）' })
   scenePreset?: string;
 
-  @ApiPropertyOptional({ example: '咖啡馆', description: '场景标签（本地化）' })
+  @ApiPropertyOptional({ example: '咖啡厅/餐厅', description: '场景标签（本地化）' })
   sceneLabel?: string;
 
   @ApiPropertyOptional({ example: 'pop', description: '音乐风格' })
@@ -403,10 +411,10 @@ export class EmotionMetadataDto {
  * 场景元数据
  */
 export class SceneMetadataDto {
-  @ApiProperty({ example: 'coffee_shop', description: '场景预设 (英文枚举)' })
+  @ApiProperty({ example: 'cafe_restaurant', description: '场景预设 (英文枚举)' })
   scenePreset: string;
 
-  @ApiProperty({ example: '咖啡厅', description: '场景标签 (本地化)' })
+  @ApiProperty({ example: '咖啡厅/餐厅', description: '场景标签 (本地化)' })
   sceneLabel: string;
 }
 
@@ -460,10 +468,10 @@ export class PresetSceneOptionDto {
   @ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000', description: '配置项 ID' })
   id: string;
 
-  @ApiProperty({ example: 'coffee_shop', description: '场景 code (英文稳定值)' })
+  @ApiProperty({ example: 'cafe_restaurant', description: '场景 code (英文稳定值)' })
   code: string;
 
-  @ApiProperty({ example: 'Coffee Shop', description: '当前语言下的展示名称' })
+  @ApiProperty({ example: 'Cafe/Restaurant', description: '当前语言下的展示名称' })
   label: string;
 
   @ApiProperty({ example: 1, description: '显示顺序' })
@@ -555,7 +563,7 @@ export class VisibleGenerationConfigDto {
   @ApiPropertyOptional({ example: 'happy', description: '解析后的情绪 code' })
   emotionTag?: string;
 
-  @ApiPropertyOptional({ example: 'coffee_shop', description: '解析后的场景 code' })
+  @ApiPropertyOptional({ example: 'cafe_restaurant', description: '解析后的场景 code' })
   scenePreset?: string;
 
   @ApiPropertyOptional({ example: 'ambient', description: '解析后的风格 code' })
@@ -610,6 +618,14 @@ export class MusicInfoDto {
   })
   lyrics?: string | null;
 
+  @ApiPropertyOptional({
+    example: 'uplifting dreamy cinematic instrumental with gentle piano and soft ambient textures',
+    description: '真实下发给生成模型的最终 prompt（用于复盘和后续优化）',
+    type: String,
+    nullable: true,
+  })
+  generationPrompt?: string | null;
+
   @ApiPropertyOptional({ example: ['happy', 'piano'], description: '标签列表' })
   tags?: string[];
 
@@ -619,10 +635,10 @@ export class MusicInfoDto {
   @ApiPropertyOptional({ example: '快乐', description: '情绪标签 (本地化)' })
   emotionLabel?: string;
 
-  @ApiPropertyOptional({ example: 'coffee_shop', description: '场景预设 (英文枚举)' })
+  @ApiPropertyOptional({ example: 'cafe_restaurant', description: '场景预设 (英文枚举)' })
   scenePreset?: string;
 
-  @ApiPropertyOptional({ example: '咖啡厅', description: '场景标签 (本地化)' })
+  @ApiPropertyOptional({ example: '咖啡厅/餐厅', description: '场景标签 (本地化)' })
   sceneLabel?: string;
 
   @ApiPropertyOptional({ example: 'pop', description: '音乐风格' })
@@ -641,6 +657,27 @@ export class MusicInfoDto {
     description: '对前端公开的解析后生成配置，不包含后台隐藏 music params',
   })
   generationConfig?: VisibleGenerationConfigDto;
+
+  @ApiPropertyOptional({
+    type: Object,
+    description: '后台调试用的 AI 原始输入快照，包含单次 LLM package 输入/输出以及最终 MiniMax prompt/lyrics',
+    example: {
+      llmPackageInput: {
+        provider: 'zhipu',
+        systemPrompt: 'You are a Grammy-winning lyricist and music producer...',
+        userPrompt: 'Description: 请给我关于夏天的歌曲\nStyle: Pop\nMood: Happy\nTempo: Medium\nLanguage: Chinese',
+      },
+      llmPackageOutput: {
+        prompts: 'synth-pop, bright, sunny, uplifting, 110 BPM',
+        lyrics: '[verse]\n阳光洒在沙滩上\n海风轻轻吹过脸庞\n[chorus]\n夏天的风吹过每个角落',
+      },
+      minimaxFinalInput: {
+        prompt: 'synth-pop, bright, sunny, uplifting, 110 BPM',
+        lyrics: '[verse]\n阳光洒在沙滩上\n海风轻轻吹过脸庞\n[chorus]\n夏天的风吹过每个角落',
+      },
+    },
+  })
+  aiInputs?: Record<string, unknown> | null;
 
   @ApiProperty({ description: '主题配置' })
   themeConfig: ThemeConfigDto;
@@ -692,8 +729,24 @@ export class ShareLinkResponseDto {
   @ApiProperty({ example: 'abc123xyz', description: '分享令牌' })
   shareToken: string;
 
-  @ApiProperty({ example: 'https://app.example.com/share/abc123xyz', description: '分享链接' })
+  @ApiProperty({ example: 'https://share.example.com/s/abc123xyz', description: '分享链接' })
   shareUrl: string;
+}
+
+export class PlayReportResponseDto {
+  @ApiProperty({ example: '播放已记录', description: '提示消息' })
+  message: string;
+
+  @ApiProperty({ example: 21, description: '最新播放次数' })
+  playCount: number;
+}
+
+export class DownloadUrlResponseDto {
+  @ApiProperty({
+    example: 'https://storage.example.com/audio/2026/04/25/example.mp3?X-Amz-Algorithm=AWS4-HMAC-SHA256...',
+    description: '用于直接下载音乐文件的临时地址',
+  })
+  downloadUrl: string;
 }
 
 export class CopyrightClaimJobStatusDto {
@@ -931,6 +984,54 @@ export class SceneMetadataListResponseDto {
 
   @ApiProperty({ type: [SceneMetadataDto], description: '场景选项列表' })
   items: SceneMetadataDto[];
+}
+
+export class WeatherContextResponseDto {
+  @ApiProperty({ example: 'weatherapi', description: '实际请求的天气提供商' })
+  provider: string;
+
+  @ApiProperty({ example: 'sunny', description: '预设化天气码（支持 sunny/rainy/cloudy/snowy）' })
+  weatherCode: string;
+
+  @ApiProperty({ example: '晴天', description: '天气展示文案' })
+  weatherLabel: string;
+
+  @ApiProperty({ example: '天气较晴朗，适合创作', description: '天气说明' })
+  weatherDescription: string;
+
+  @ApiProperty({ example: '☀️', description: '天气图标' })
+  weatherIcon: string;
+
+  @ApiProperty({
+    example: '晚间',
+    description: '时段码（morning/afternoon/evening/late_night）',
+  })
+  timeOfDayCode: string;
+
+  @ApiProperty({ example: '黄昏', description: '时段展示文案' })
+  timeOfDayLabel: string;
+
+  @ApiProperty({ example: '深圳', description: '地理定位名称' })
+  locationName: string;
+
+  @ApiProperty({ example: 22.5431, description: '纬度' })
+  latitude: number;
+
+  @ApiProperty({ example: 114.0579, description: '经度' })
+  longitude: number;
+
+  @ApiProperty({
+    example: 24.5,
+    required: false,
+    description: '温度（摄氏度）',
+  })
+  temperatureC?: number;
+
+  @ApiProperty({
+    example: true,
+    description: '是否返回本地降级天气（外部源不可用时）',
+  })
+  isFallback: boolean;
 }
 
 export class PresetsMetadataResponseDto {

@@ -199,10 +199,10 @@ export function CreateForm() {
               </div>
             </div>
 
-            {/* 2. 选择场景 */}
+            {/* 2. 使用场景 */}
             <div>
               <h3 className="text-sm font-medium text-gray-700 mb-3">
-                选择场景 <span className="text-xs text-gray-400">（可选）</span>
+                使用场景 <span className="text-xs text-gray-400">（可选）</span>
               </h3>
               <div className="relative">
                 {showScenarioLeftArrow && (
@@ -261,14 +261,14 @@ export function CreateForm() {
                   onChange={(e) => setInput(e.target.value)}
                   placeholder="例如：又是一个睡不着的凌晨三点..."
                   className="w-full h-32 px-4 py-3 text-base border-2 border-gray-200 rounded-2xl focus:outline-none focus:border-indigo-500 resize-none"
-                  maxLength={500}
+                  maxLength={1000}
                 />
                 <button className="absolute right-4 bottom-4 p-2 bg-indigo-100 text-indigo-600 rounded-full hover:bg-indigo-200 transition-colors">
                   <Mic className="w-5 h-5" />
                 </button>
               </div>
               <div className="flex items-center justify-end mt-2">
-                <p className="text-xs text-gray-500">{charCount}/500</p>
+                <p className="text-xs text-gray-500">{charCount}/1000</p>
               </div>
             </div>
 
@@ -412,12 +412,12 @@ export function CreateForm() {
             </p>
             <p className="text-sm text-gray-600">生成你的专属音乐</p>
 
-            <div className="mt-6 w-48 h-1.5 bg-gray-200 rounded-full overflow-hidden">
+            <div className="mt-6 relative w-48 h-1.5 bg-gray-200 rounded-full overflow-hidden">
               <motion.div
-                className="h-full bg-indigo-600"
-                initial={{ width: "0%" }}
-                animate={{ width: "100%" }}
-                transition={{ duration: 3, ease: "easeInOut" }}
+                className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-indigo-500/15 via-indigo-600 to-indigo-500/15"
+                style={{ width: "42%" }}
+                animate={{ x: ["-120%", "260%"] }}
+                transition={{ duration: 1.2, repeat: Infinity, ease: "linear" }}
               />
             </div>
           </motion.div>

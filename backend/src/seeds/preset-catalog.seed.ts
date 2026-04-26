@@ -1,9 +1,11 @@
-import { DataSource } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import {
   DEFAULT_PRESET_MANIFEST,
   getDefaultPresetOptionSeeds,
+  PresetOptionCategory,
   PRESET_MANIFEST_SCOPE,
 } from '../common/constants/preset.constants';
+import { DEPRECATED_SCENE_PRESET_CODES } from '../common/constants/emotion.constants';
 import { SupportedLocale } from '../common/constants/locale.constants';
 import { ConfigManifest } from '../modules/music/entities/config-manifest.entity';
 import { PresetOption } from '../modules/music/entities/preset-option.entity';
@@ -71,5 +73,15 @@ export async function seedPresetCatalog(dataSource: DataSource): Promise<void> {
 
       await localeRepository.save(localeRecord);
     }
+  }
+
+  if (DEPRECATED_SCENE_PRESET_CODES.length > 0) {
+    await presetOptionRepository.update(
+      {
+        category: PresetOptionCategory.SCENE,
+        code: In([...DEPRECATED_SCENE_PRESET_CODES]),
+      },
+      { enabled: false },
+    );
   }
 }

@@ -138,6 +138,7 @@ export class MockProvider implements IMusicProvider {
     const result: MusicGenerationResult = {
       success: true,
       provider: this.name,
+      generationPrompt: config.prompt,
       audioBuffer,
       format: 'mp3',
       mimeType: 'audio/mpeg',

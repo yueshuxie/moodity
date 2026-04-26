@@ -24,6 +24,8 @@ coverage/
 .env
 .env.local
 .env.*.local
+**/.env.prod
+**/.env.production
 
 # Logs
 *.log
@@ -53,6 +55,7 @@ tmp/
 
 # Misc generated artifacts
 coverage/
+*.backup-*
 
 # Archives and large local packs (避免误提交临时打包文件)
 *.tar

@@ -31,10 +31,12 @@ import {
   UpdateVisibilityDto,
   MusicQueryDto,
   CreateShareLinkDto,
+  ReportMusicPlayDto,
 } from './dto/music.dto';
 import { CreditsService } from '../credits/credits.service';
 import { StorageService } from '../storage/storage.service';
 import { PresetResolverService } from './services/preset-resolver.service';
+import { MoodSceneCatalogService } from './services/mood-scene-catalog.service';
 import { MusicGenerationConfig } from '../../providers/music-provider.interface';
 import {
   getEmotionLabel,
@@ -64,6 +66,24 @@ interface MusicInteractionState {
   favoritedIds: Set<string>;
 }
 
+export interface MusicSharePreviewData {
+  shareToken: string;
+  shareUrl: string;
+  redirectUrl: string;
+  title: string;
+  description: string;
+  authorName: string;
+  emotionLabel: string | null;
+  sceneLabel: string | null;
+  themeConfig: {
+    primaryColor: string;
+    secondaryColor: string;
+    gradientDirection: string;
+  };
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 @Injectable()
 export class MusicService {
   private readonly logger = new Logger(MusicService.name);
@@ -91,6 +111,7 @@ export class MusicService {
     private readonly creditsService: CreditsService,
     private readonly storageService: StorageService,
     private readonly presetResolverService: PresetResolverService,
+    private readonly moodSceneCatalogService: MoodSceneCatalogService,
   ) {}
 
   // ==================== 音乐生成 ====================
@@ -304,14 +325,32 @@ export class MusicService {
       );
     }
 
+    // 按作者筛选
+    if (query.authorId) {
+      qb.andWhere('music.authorId = :authorId', { authorId: query.authorId });
+    }
+
     // 排序
-    if (query.sort === 'hot') {
-      qb.orderBy('music.resonanceCount', 'DESC');
+    if (query.sort === 'recommended') {
+      const recommendedFreshnessSql =
+        'GREATEST(0, 100 - (EXTRACT(EPOCH FROM (NOW() - music."createdAt")) / 86400) * 10)';
+      const recommendedScoreSql = `music."playCount" + music."resonanceCount" + music."favoriteCount" + (${recommendedFreshnessSql})`;
+      qb.addSelect(recommendedScoreSql, 'recommended_score')
+        .orderBy('recommended_score', 'DESC')
+        .addOrderBy('music.createdAt', 'DESC');
+    } else if (query.sort === 'hot') {
+      qb.orderBy('music.playCount', 'DESC')
+        .addOrderBy('music.resonanceCount', 'DESC')
+        .addOrderBy('music.favoriteCount', 'DESC')
+        .addOrderBy('music.createdAt', 'DESC');
     } else if (query.sort === 'latest') {
-      qb.orderBy('music.createdAt', 'DESC');
+      qb.orderBy('music.createdAt', 'DESC')
+        .addOrderBy('music.playCount', 'DESC');
     } else {
       // 默认：共鸣排序
-      qb.orderBy('music.resonanceCount', 'DESC');
+      qb.orderBy('music.resonanceCount', 'DESC')
+        .addOrderBy('music.playCount', 'DESC')
+        .addOrderBy('music.createdAt', 'DESC');
     }
 
     // 分页
@@ -361,7 +400,66 @@ export class MusicService {
     await this.assertAccess(music, userId, shareToken);
     const interactionState = await this.getInteractionState([music.id], userId);
 
-    return this.toMusicResponse(music, userId, locale, interactionState);
+    return this.toMusicResponse(music, userId, locale, interactionState, {
+      includeGenerationPrompt: !shareToken,
+    });
+  }
+
+  async reportMusicPlay(
+    musicId: string,
+    payload?: ReportMusicPlayDto,
+    userId?: string,
+  ): Promise<{ message: string; playCount: number }> {
+    const music = await this.musicRepository.findOne({
+      where: { id: musicId },
+    });
+
+    if (!music) {
+      throw new NotFoundException('音乐不存在');
+    }
+
+    await this.assertAccess(music, userId, payload?.shareToken, {
+      trackShareAccess: false,
+    });
+
+    await this.musicRepository.increment({ id: musicId }, 'playCount', 1);
+
+    const updatedMusic = await this.musicRepository.findOne({
+      where: { id: musicId },
+      select: ['id', 'playCount'],
+    });
+
+    return {
+      message: '播放已记录',
+      playCount: updatedMusic?.playCount ?? music.playCount + 1,
+    };
+  }
+
+  async getMusicDownloadUrl(
+    musicId: string,
+    userId: string,
+  ): Promise<{ downloadUrl: string }> {
+    const music = await this.musicRepository.findOne({
+      where: { id: musicId },
+      select: ['id', 'title', 'authorId', 'storageKey', 'cdnUrl', 'audioUrl'],
+    });
+
+    if (!music) {
+      throw new NotFoundException('音乐不存在');
+    }
+
+    if (music.authorId !== userId) {
+      throw new ForbiddenException('只能下载自己的音乐');
+    }
+
+    const filename = this.buildDownloadFilename(music.title, music.storageKey || music.audioUrl);
+    const downloadUrl = await this.storageService.getDownloadUrl(
+      music.storageKey,
+      music.cdnUrl || music.audioUrl,
+      filename,
+    );
+
+    return { downloadUrl };
   }
 
   async getMusicByShareToken(
@@ -369,16 +467,7 @@ export class MusicService {
     userId?: string,
     locale: SupportedLocale = DEFAULT_LOCALE,
   ) {
-    const tokenHash = this.hashToken(shareToken);
-
-    const shareLink = await this.shareLinkRepository.findOne({
-      where: { shareTokenHash: tokenHash },
-      relations: ['music', 'music.author'],
-    });
-
-    if (!shareLink || shareLink.revokedAt) {
-      throw new NotFoundException('分享链接无效或已过期');
-    }
+    const shareLink = await this.findActiveShareLinkByToken(shareToken);
 
     const music = shareLink.music;
 
@@ -392,7 +481,45 @@ export class MusicService {
     await this.shareLinkRepository.save(shareLink);
     const interactionState = await this.getInteractionState([music.id], userId);
 
-    return this.toMusicResponse(music, userId, locale, interactionState);
+    return this.toMusicResponse(music, userId, locale, interactionState, {
+      includeGenerationPrompt: false,
+    });
+  }
+
+  async getSharePreviewData(
+    shareToken: string,
+    locale: SupportedLocale = DEFAULT_LOCALE,
+    shareBaseUrl?: string,
+  ): Promise<MusicSharePreviewData> {
+    const shareLink = await this.findActiveShareLinkByToken(shareToken);
+    const music = shareLink.music;
+
+    if (music.visibility === MusicVisibility.PRIVATE) {
+      throw new NotFoundException('音乐不存在');
+    }
+
+    const emotionType = music.emotionType || music.emotionTag;
+    const theme = getEmotionTheme(emotionType);
+
+    return {
+      shareToken,
+      shareUrl: this.buildPreviewShareUrl(shareToken, shareBaseUrl),
+      redirectUrl: this.buildFrontendShareUrl(shareToken),
+      title: music.title,
+      description: music.description,
+      authorName: music.author?.name || 'Moodity',
+      emotionLabel: music.emotionType
+        ? getEmotionLabel(music.emotionType, locale)
+        : (music.emotionTag ? getEmotionLabel(music.emotionTag as EmotionType, locale) : null),
+      sceneLabel: music.scenePreset ? getSceneLabel(music.scenePreset, locale) : null,
+      themeConfig: {
+        primaryColor: theme.primaryColor,
+        secondaryColor: theme.secondaryColor,
+        gradientDirection: theme.gradientDirection,
+      },
+      createdAt: music.createdAt,
+      updatedAt: music.updatedAt,
+    };
   }
 
   getEmotionMetadata(locale: SupportedLocale = DEFAULT_LOCALE) {
@@ -492,15 +619,38 @@ export class MusicService {
       await this.updateVisibility(music, MusicVisibility.SHARED, userId);
     }
 
-    const frontendUrl = this.configService.get<string>('FRONTEND_URL');
-    const shareUrl = frontendUrl
-      ? `${frontendUrl.replace(/\/$/, '')}/share/${shareToken}`
-      : `/share/${shareToken}`;
+    const shareUrl = this.buildOutboundShareUrl(shareToken);
 
     // 奖励首次分享灵感值（幂等）
     await this.creditsService.rewardFirstShare(userId);
 
     return { shareToken, shareUrl };
+  }
+
+  buildOutboundShareUrl(shareToken: string): string {
+    return this.buildFrontendShareUrl(shareToken);
+  }
+
+  buildFrontendShareUrl(shareToken: string): string {
+    const frontendUrl = this.configService.get<string>('FRONTEND_URL');
+    if (frontendUrl?.trim()) {
+      return `${frontendUrl.replace(/\/$/, '')}/share/${shareToken}`;
+    }
+
+    return `/share/${shareToken}`;
+  }
+
+  buildPreviewShareUrl(shareToken: string, baseUrl?: string): string {
+    const normalizedBase =
+      baseUrl?.trim()
+      || this.configService.get<string>('SHARE_BASE_URL')?.trim()
+      || '';
+
+    if (normalizedBase) {
+      return `${normalizedBase.replace(/\/$/, '')}/s/${shareToken}`;
+    }
+
+    return `/s/${shareToken}`;
   }
 
   async publishToDiscover(musicId: string, userId: string): Promise<void> {
@@ -609,7 +759,12 @@ export class MusicService {
     music: Music,
     userId?: string,
     shareToken?: string,
+    options?: {
+      trackShareAccess?: boolean;
+    },
   ): Promise<void> {
+    const trackShareAccess = options?.trackShareAccess ?? true;
+
     // 被下架的内容不允许访问
     if (
       music.moderationStatus === ModerationStatus.BLOCKED ||
@@ -637,8 +792,10 @@ export class MusicService {
     if (music.visibility === MusicVisibility.SHARED && shareToken) {
       const shareLink = await this.findValidShareLink(music.id, shareToken);
       if (shareLink) {
-        shareLink.accessCount += 1;
-        await this.shareLinkRepository.save(shareLink);
+        if (trackShareAccess) {
+          shareLink.accessCount += 1;
+          await this.shareLinkRepository.save(shareLink);
+        }
         return;
       }
     }
@@ -651,9 +808,11 @@ export class MusicService {
     currentUserId?: string,
     locale: SupportedLocale = DEFAULT_LOCALE,
     interactionState?: MusicInteractionState,
+    options?: { includeGenerationPrompt?: boolean },
   ) {
     // 获取主题配置
     const theme = getEmotionTheme(music.emotionType || music.emotionTag);
+    const publicMoodSceneId = await this.resolvePublicMoodSceneCode(music.moodSceneId);
     const resolvedInteractionState =
       interactionState ||
       (await this.getInteractionState([music.id], currentUserId));
@@ -662,6 +821,7 @@ export class MusicService {
       id: music.id,
       title: music.title,
       description: music.description,
+      generationPrompt: options?.includeGenerationPrompt === false ? undefined : music.generationPrompt,
       lyrics: music.lyrics,
       tags: music.tags,
       duration: music.duration,
@@ -676,7 +836,7 @@ export class MusicService {
         ? getSceneLabel(music.scenePreset, locale)
         : null,
       style: music.style,
-      moodSceneId: music.moodSceneId,
+      moodSceneId: publicMoodSceneId,
       generationConfig: this.toPublicGenerationConfig(music),
       // 主题配置 (供前端渲染)
       themeConfig: {
@@ -704,6 +864,19 @@ export class MusicService {
       createdAt: music.createdAt,
       publishedAt: music.publishedAt,
     };
+  }
+
+  private async resolvePublicMoodSceneCode(
+    moodSceneId?: string | null,
+  ): Promise<string | undefined> {
+    if (!moodSceneId) {
+      return undefined;
+    }
+
+    const moodScene = await this.moodSceneCatalogService.resolveMoodScene(moodSceneId, {
+      includeDisabled: true,
+    });
+    return moodScene?.code || moodSceneId;
   }
 
   private async getInteractionState(
@@ -759,6 +932,7 @@ export class MusicService {
         music.style ??
         undefined,
       instruments: this.readResolvedStringArray(source.instruments),
+      vocalStyle: this.readResolvedString(source.vocalStyle),
       tempo: this.readResolvedString(source.tempo),
       duration: this.readResolvedNumber(source.duration),
       weather: this.readResolvedString(source.weather),
@@ -797,6 +971,31 @@ export class MusicService {
     return value === 'zh' || value === 'en' ? value : undefined;
   }
 
+  private buildDownloadFilename(title: string, source?: string | null): string {
+    const trimmedTitle = title?.trim() || 'Moodity Music';
+    const sanitizedTitle = trimmedTitle.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '').trim() || 'Moodity Music';
+
+    const extension = this.resolveAudioExtension(source);
+    return sanitizedTitle.toLowerCase().endsWith(`.${extension}`)
+      ? sanitizedTitle
+      : `${sanitizedTitle}.${extension}`;
+  }
+
+  private resolveAudioExtension(source?: string | null): string {
+    if (!source) {
+      return 'mp3';
+    }
+
+    try {
+      const pathname = new URL(source).pathname;
+      const ext = pathname.split('.').pop()?.toLowerCase();
+      return ext || 'mp3';
+    } catch {
+      const ext = source.split('.').pop()?.toLowerCase();
+      return ext || 'mp3';
+    }
+  }
+
   private async resolvePlaybackUrl(
     music: Pick<Music, 'storageKey' | 'cdnUrl' | 'audioUrl'>,
   ): Promise<string | null> {
@@ -815,6 +1014,21 @@ export class MusicService {
 
   private hashToken(token: string): string {
     return crypto.createHash('sha256').update(token).digest('hex');
+  }
+
+  private async findActiveShareLinkByToken(shareToken: string): Promise<MusicShareLink> {
+    const tokenHash = this.hashToken(shareToken);
+
+    const shareLink = await this.shareLinkRepository.findOne({
+      where: { shareTokenHash: tokenHash },
+      relations: ['music', 'music.author'],
+    });
+
+    if (!shareLink || shareLink.revokedAt) {
+      throw new NotFoundException('分享链接无效或已过期');
+    }
+
+    return shareLink;
   }
 
   private async findValidShareLink(

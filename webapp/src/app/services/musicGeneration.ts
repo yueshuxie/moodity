@@ -5,6 +5,7 @@ export interface GenerationPollOptions {
   intervalMs?: number;
   maxAttempts?: number;
   maxTransientErrorRetries?: number;
+  signal?: AbortSignal;
 }
 
 interface RawGenerationError {
@@ -17,7 +18,31 @@ const DEFAULT_GENERATION_POLL_OPTIONS: Required<Omit<GenerationPollOptions, neve
   maxTransientErrorRetries: 5,
 };
 
-const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+function createAbortError(): Error {
+  const error = new Error('Generation polling aborted');
+  error.name = 'AbortError';
+  return error;
+}
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(createAbortError());
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener('abort', handleAbort);
+      resolve();
+    }, ms);
+
+    const handleAbort = () => {
+      window.clearTimeout(timer);
+      reject(createAbortError());
+    };
+
+    signal?.addEventListener('abort', handleAbort, { once: true });
+  });
 
 function isTransientGenerationNetworkError(error: unknown): boolean {
   const statusCode =
@@ -63,10 +88,15 @@ export async function waitForGeneratedMusic(
     ...DEFAULT_GENERATION_POLL_OPTIONS,
     ...options,
   };
+  const { signal } = options;
 
   let transientErrorCount = 0;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
+
     let job;
 
     try {
@@ -75,7 +105,7 @@ export async function waitForGeneratedMusic(
     } catch (error) {
       if (isTransientGenerationNetworkError(error) && transientErrorCount < maxTransientErrorRetries) {
         transientErrorCount += 1;
-        await sleep(intervalMs);
+        await sleep(intervalMs, signal);
         continue;
       }
 
@@ -96,7 +126,7 @@ export async function waitForGeneratedMusic(
       throw new Error(job.errorMessage || '音乐生成失败');
     }
 
-    await sleep(intervalMs);
+    await sleep(intervalMs, signal);
   }
 
   throw new Error('生成超时');
@@ -108,6 +138,13 @@ export async function createMusicAndWaitForCompletion(
 ): Promise<FrontendMusic | null> {
   const job = await musicApi.createGeneration(payload);
   return waitForGeneratedMusic(job.jobId, options);
+}
+
+export async function startMusicGeneration(
+  payload: CreateMusicGenerationRequest,
+): Promise<string> {
+  const job = await musicApi.createGeneration(payload);
+  return job.jobId;
 }
 
 export async function fetchRecentMyMusicForGenerationFallback(pageSize = 10): Promise<FrontendMusic[]> {

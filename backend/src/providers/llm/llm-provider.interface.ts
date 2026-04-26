@@ -1,6 +1,10 @@
-import { MusicGenerationConfig } from '../music-provider.interface';
+import {
+  AITextModelInput,
+  MinimaxLLMPackageOutput,
+  MusicGenerationConfig,
+} from '../music-provider.interface';
 
-export type PromptOptimizationTarget = 'suno' | 'udio' | 'minimax' | 'acestep';
+export type PromptOptimizationTarget = 'suno' | 'udio' | 'acestep';
 
 /**
  * LLM 提供者接口
@@ -26,19 +30,20 @@ export interface LLMProvider {
     targetProvider: PromptOptimizationTarget,
   ): Promise<string>;
 
-  /**
-   * 生成歌词（可选功能）
-   * @param theme 主题
-   * @param style 风格
-   * @param emotion 情绪
-   * @returns 生成的歌词
-   */
-  generateLyrics?(theme: string, style: string, emotion: string): Promise<string>;
+  optimizePromptWithTrace?(
+    userInput: string,
+    config: MusicGenerationConfig,
+    targetProvider: PromptOptimizationTarget,
+  ): Promise<LLMTraceableTextResult>;
+
+  generateMinimaxPackageWithTrace?(
+    config: MusicGenerationConfig,
+  ): Promise<LLMTraceableMinimaxPackageResult>;
 
   /**
-   * 为 MiniMax 自动生成适合演唱的歌词（可选功能）
+   * 根据最终提示词/歌词生成更自然的歌曲标题（可选功能）
    */
-  generateMinimaxLyrics?(config: MusicGenerationConfig): Promise<string>;
+  generateSongTitle?(config: MusicGenerationConfig, lyrics?: string): Promise<string>;
 }
 
 /**
@@ -64,6 +69,16 @@ export interface LLMResponse {
     completionTokens: number;
     totalTokens: number;
   };
+}
+
+export interface LLMTraceableTextResult {
+  output: string;
+  input: AITextModelInput;
+}
+
+export interface LLMTraceableMinimaxPackageResult {
+  output: MinimaxLLMPackageOutput;
+  input: AITextModelInput;
 }
 
 /**
