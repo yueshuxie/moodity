@@ -13,6 +13,8 @@ services:
       CHOKIDAR_USEPOLLING: "true"
       CHOKIDAR_INTERVAL: "300"
       WATCHPACK_POLLING: "true"
+      VITE_DEV_PROXY_TARGET: "${VITE_DEV_PROXY_TARGET:-http://emotion_music_api:3000}"
+      VITE_PUBLIC_APP_URL: "${VITE_PUBLIC_APP_URL:-http://localhost:3080}"
       VITE_WALLETCONNECT_PROJECT_ID: "${VITE_WALLETCONNECT_PROJECT_ID:-}"
       VITE_WALLETCONNECT_CHAIN_ID: "${VITE_WALLETCONNECT_CHAIN_ID:-192}"
     restart: unless-stopped
@@ -22,4 +24,4 @@ services:
 networks:
   emotion_music_network:
     external: true
-    name: backend_emotion_music_network
+    name: emotion_music_dev_network

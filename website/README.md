@@ -19,7 +19,7 @@ npm install
 npm run dev
 ```
 
-访问：http://localhost:5173
+访问：http://localhost:3070
 
 ### 3. 构建生产版本
 
@@ -192,7 +192,7 @@ npm run build
 ```typescript
 export default defineConfig({
   server: {
-    port: 3000, // 改为其他端口
+    port: 3070, // 改为其他端口
   },
 })
 ```

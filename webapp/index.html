@@ -1,16 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GM·共鸣 - 让每个情绪瞬间都能被听见</title>
+    <meta
+      name="description"
+      content="用一句话生成专属音乐，AI驱动的情绪表达工具。创作、分享、共鸣与版权保护，都围绕真实情绪展开。"
+    />
+    <meta
+      name="keywords"
+      content="AI音乐,情绪音乐,音乐生成,音乐分享,版权保护,情感共鸣,Moodity"
+    />
+    <meta name="theme-color" content="#2563eb" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="GM·共鸣" />
 
-  <!DOCTYPE html>
-  <html lang="en">
-    <head>
-      <meta charset="UTF-8" />
-      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-      <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-      <title>GM·共鸣</title>
-    </head>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+    <link rel="shortcut icon" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
 
-    <body>
-      <div id="root"></div>
-      <script type="module" src="/src/main.tsx"></script>
-    </body>
-  </html>
-  
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Moodity" />
+    <meta property="og:title" content="GM·共鸣 - 让每个情绪瞬间都能被听见" />
+    <meta
+      property="og:description"
+      content="用一句话生成专属音乐，AI驱动的情绪表达工具。创作、分享、共鸣与版权保护，都围绕真实情绪展开。"
+    />
+    <meta property="og:url" content="%VITE_PUBLIC_APP_URL%/" />
+    <meta property="og:image" content="%VITE_PUBLIC_APP_URL%/og-default.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Moodity 默认分享卡片" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="GM·共鸣 - 让每个情绪瞬间都能被听见" />
+    <meta
+      name="twitter:description"
+      content="用一句话生成专属音乐，AI驱动的情绪表达工具。创作、分享、共鸣与版权保护，都围绕真实情绪展开。"
+    />
+    <meta name="twitter:image" content="%VITE_PUBLIC_APP_URL%/og-default.png" />
+  </head>
+
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

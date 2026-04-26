@@ -1,23 +1,39 @@
-import { Music as MusicIcon, Star, Settings, LogOut, Trash2, Shield, ChevronRight, UserCheck, LogIn, Users, Info, CheckCircle, Sparkles } from "lucide-react";
+import { Music as MusicIcon, Star, Settings, LogOut, Trash2, Shield, ChevronRight, UserCheck, LogIn, Users, Info, CheckCircle, Sparkles, X } from "lucide-react";
 import { useNavigate } from "react-router";
 import { motion } from "motion/react";
 import { useAuth } from "../contexts/AuthContext";
-import { useUserCredits } from "../contexts/CreditsContext";
-import { UserAvatar } from "../components/UserAvatar";
+import { useUserCredits, useCredits } from "../contexts/CreditsContext";
+import { resolveAvatarSrc, UserAvatar } from "../components/UserAvatar";
 import { musicApi } from "../services/api";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { TouchEvent } from "react";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 
 export function Profile() {
   const navigate = useNavigate();
   const { isAuthenticated, user, logout, deleteAccount } = useAuth();
   const { credits } = useUserCredits();
+  const { getCreateMusicCost, getDailySpendLimit } = useCredits();
   const currentUserId = user?.id || "user_demo";  // 添加currentUserId定义
   const totalCredits = credits?.totalCredits ?? 0;
   const usedToday = credits?.usedToday ?? 0;
   const [actualMusicCount, setActualMusicCount] = useState(user?.musicCount ?? 0);
   const [actualFavoriteCount, setActualFavoriteCount] = useState(user?.favoriteCount ?? 0);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [showAvatarViewer, setShowAvatarViewer] = useState(false);
+  const [avatarScale, setAvatarScale] = useState(1);
+  const [avatarOffsetX, setAvatarOffsetX] = useState(0);
+  const [avatarOffsetY, setAvatarOffsetY] = useState(0);
+  const avatarTouchRef = useRef<{
+    mode: "drag" | "pinch";
+    startX: number;
+    startY: number;
+    startOffsetX: number;
+    startOffsetY: number;
+    startScale: number;
+    startDistance: number;
+  } | null>(null);
+  const lastAvatarTapRef = useRef(0);
 
   useEffect(() => {
     setActualMusicCount(user?.musicCount ?? 0);
@@ -51,6 +67,140 @@ export function Profile() {
       isMounted = false;
     };
   }, [isAuthenticated, user?.id]);
+
+  useEffect(() => {
+    if (!showAvatarViewer) {
+      return;
+    }
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowAvatarViewer(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showAvatarViewer]);
+
+  const avatarImageUrl = user?.avatar ? resolveAvatarSrc(user.avatar) : null;
+
+  const closeAvatarViewer = () => {
+    setShowAvatarViewer(false);
+    avatarTouchRef.current = null;
+  };
+
+  const openAvatarViewer = () => {
+    if (!avatarImageUrl) {
+      return;
+    }
+    setAvatarScale(1);
+    setAvatarOffsetX(0);
+    setAvatarOffsetY(0);
+    setShowAvatarViewer(true);
+  };
+
+  const clampAvatarScale = (value: number) => Math.min(4, Math.max(1, value));
+
+  const getTouchDistance = (touches: TouchList) => {
+    if (touches.length < 2) {
+      return 0;
+    }
+
+    const first = touches[0];
+    const second = touches[1];
+    const dx = first.clientX - second.clientX;
+    const dy = first.clientY - second.clientY;
+    return Math.hypot(dx, dy);
+  };
+
+  const handleAvatarTouchStart = (event: TouchEvent<HTMLImageElement>) => {
+    if (!showAvatarViewer) return;
+
+    if (event.touches.length >= 2) {
+      const startDistance = getTouchDistance(event.touches);
+      if (startDistance === 0) {
+        return;
+      }
+      avatarTouchRef.current = {
+        mode: "pinch",
+        startX: 0,
+        startY: 0,
+        startOffsetX: avatarOffsetX,
+        startOffsetY: avatarOffsetY,
+        startScale: avatarScale,
+        startDistance,
+      };
+      return;
+    }
+
+    if (event.touches.length === 1) {
+      const touch = event.touches[0];
+      avatarTouchRef.current = {
+        mode: "drag",
+        startX: touch.clientX,
+        startY: touch.clientY,
+        startOffsetX: avatarOffsetX,
+        startOffsetY: avatarOffsetY,
+        startScale: avatarScale,
+        startDistance: 0,
+      };
+    }
+  };
+
+  const handleAvatarTouchMove = (event: TouchEvent<HTMLImageElement>) => {
+    if (!avatarTouchRef.current || !showAvatarViewer) {
+      return;
+    }
+
+    if (avatarTouchRef.current.mode === "pinch" && event.touches.length >= 2) {
+      const distance = getTouchDistance(event.touches);
+      if (distance === 0) return;
+      const nextScale = clampAvatarScale(
+        (avatarTouchRef.current.startScale * distance) / avatarTouchRef.current.startDistance
+      );
+      setAvatarScale(nextScale);
+      return;
+    }
+
+    if (avatarTouchRef.current.mode === "drag" && event.touches.length === 1) {
+      if (avatarScale <= 1) {
+        return;
+      }
+
+      const touch = event.touches[0];
+      const deltaX = touch.clientX - avatarTouchRef.current.startX;
+      const deltaY = touch.clientY - avatarTouchRef.current.startY;
+      setAvatarOffsetX(avatarTouchRef.current.startOffsetX + deltaX);
+      setAvatarOffsetY(avatarTouchRef.current.startOffsetY + deltaY);
+    }
+  };
+
+  const handleAvatarTouchEnd = (event: TouchEvent<HTMLImageElement>) => {
+    if (event.touches.length > 0) {
+      return;
+    }
+
+    const now = Date.now();
+    const elapsed = now - lastAvatarTapRef.current;
+    if (elapsed < 260) {
+      setAvatarScale((prev) => (prev > 1 ? 1 : 2));
+      setAvatarOffsetX(0);
+      setAvatarOffsetY(0);
+    }
+    lastAvatarTapRef.current = now;
+    avatarTouchRef.current = null;
+  };
+
+  const openCreatorInfo = () => {
+    navigate("/profile/creator-info");
+  };
 
   // 未登录状态
   if (!isAuthenticated || !user) {
@@ -87,18 +237,26 @@ export function Profile() {
       {/* Header */}
       <div className="bg-white px-6 pt-8 pb-6">
         {/* User Info */}
-        <button
-          type="button"
-          onClick={() => navigate("/profile/creator-info")}
-          className="w-full flex items-center gap-4 mb-6 rounded-2xl transition-colors hover:bg-gray-50 -mx-2 px-2 py-2 text-left"
+        <div
+          onClick={openCreatorInfo}
+          className="w-full flex items-center gap-4 mb-6 rounded-2xl transition-colors hover:bg-gray-50 -mx-2 px-2 py-2 cursor-pointer"
         >
-          <UserAvatar src={user.avatar} name={user.name} className="w-16 h-16" />
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              openAvatarViewer();
+            }}
+            className="p-0 rounded-full"
+          >
+            <UserAvatar src={user.avatar} name={user.name} className="w-16 h-16" fallbackClassName="bg-indigo-100 text-indigo-700" />
+          </button>
           <div className="flex-1 min-w-0">
             <h2 className="text-xl font-bold text-gray-900 truncate">{user.name}</h2>
             <p className="text-sm text-gray-600 truncate">{user.bio || "情绪记录者"}</p>
           </div>
           <ChevronRight className="w-5 h-5 text-gray-300 flex-shrink-0" />
-        </button>
+        </div>
 
         {/* Stats */}
         <div className="grid grid-cols-3 gap-4 mb-6">
@@ -144,7 +302,7 @@ export function Profile() {
           </div>
           <div className="mt-3 pt-3 border-t border-white/20">
             <p className="text-xs text-white/70">
-              创作音乐消耗1个灵感值 · 今日已用 {usedToday}/50
+              创作音乐消耗{getCreateMusicCost()}个灵感值 · 今日已用 {usedToday}/{getDailySpendLimit()}
             </p>
           </div>
         </motion.div>
@@ -297,6 +455,48 @@ export function Profile() {
           }}
         />
       </div>
+
+      {showAvatarViewer && avatarImageUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center"
+          onClick={closeAvatarViewer}
+        >
+          <button
+            onClick={(event) => {
+              event.stopPropagation();
+              closeAvatarViewer();
+            }}
+            className="absolute right-4 top-4 z-10 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white"
+            aria-label="关闭头像预览"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={avatarImageUrl}
+            alt={user.name || "头像"}
+            style={{
+              touchAction: "none",
+              transform: `translate(${avatarOffsetX}px, ${avatarOffsetY}px) scale(${avatarScale})`,
+              transformOrigin: "center center",
+              cursor: avatarScale > 1 ? "grab" : "zoom-in",
+            }}
+            className="max-h-[88vh] max-w-[88vw] object-contain touch-none select-none"
+            onClick={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => {
+              event.stopPropagation();
+              setAvatarScale((prev) => (prev > 1 ? 1 : 2));
+              setAvatarOffsetX(0);
+              setAvatarOffsetY(0);
+            }}
+            onTouchStart={handleAvatarTouchStart}
+            onTouchMove={handleAvatarTouchMove}
+            onTouchEnd={handleAvatarTouchEnd}
+            onTouchCancel={() => {
+              avatarTouchRef.current = null;
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

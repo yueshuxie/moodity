@@ -42,7 +42,7 @@ const TASK_META: Record<string, { title: string; icon: string }> = {
 export function CreditsTaskCenter() {
   const navigate = useNavigate();
   const { credits, hasDailyLoginToday } = useUserCredits();
-  const { tasks } = useCredits();
+  const { tasks, getCreateMusicCost, getDailySpendLimit, getRuleAmount } = useCredits();
   const { isAuthenticated } = useAuth();
   const [copiedCode, setCopiedCode] = useState(false);
   const [activeTaskKey, setActiveTaskKey] = useState<string | null>(null);
@@ -281,7 +281,7 @@ export function CreditsTaskCenter() {
             {safeCredits.totalCredits}
           </button>
           <p className="text-white/80 text-sm">
-            创作音乐消耗 1 个灵感值 · 今日已用 {safeCredits.usedToday}/50
+            创作音乐消耗 {getCreateMusicCost()} 个灵感值 · 今日已用 {safeCredits.usedToday}/{getDailySpendLimit()}
           </p>
         </motion.div>
       </div>
@@ -392,7 +392,7 @@ export function CreditsTaskCenter() {
                 <div className="flex items-center gap-2 mb-1">
                   <h3 className="font-semibold text-white">邀请好友</h3>
                   <span className="text-sm font-bold text-white bg-white/20 px-2 py-0.5 rounded-full">
-                    +5/人
+                    +{getRuleAmount('referral_referer') || 5}/人
                   </span>
                 </div>
                   <p className="text-sm text-white/90 mb-3">
@@ -424,7 +424,7 @@ export function CreditsTaskCenter() {
                   </div>
                   <div className="flex items-center justify-between text-white/90">
                   <span className="text-sm">已邀请：{safeCredits.referredUsers.length} 人</span>
-                  <span className="text-sm">获得：{safeCredits.referredUsers.length * 5} 灵感值</span>
+                  <span className="text-sm">获得：{safeCredits.referredUsers.length * (getRuleAmount("referral_referer") || 5)} 灵感值</span>
                 </div>
               </div>
             </div>
@@ -442,10 +442,10 @@ export function CreditsTaskCenter() {
         <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4">
           <p className="text-sm text-blue-900 font-medium mb-2">💡 温馨提示</p>
           <ul className="text-xs text-blue-800 space-y-1">
-            <li>• 每日登录可获得 3 个灵感值</li>
+            <li>• 每日登录可获得 {getRuleAmount('daily_login') || 3} 个灵感值</li>
             <li>• 完成新手任务可一次性获得大量灵感值</li>
             <li>• 邀请好友是持续获得灵感值的最佳方式</li>
-            <li>• 每日最多可消耗 50 个灵感值</li>
+            <li>• 每日最多可消耗 {getDailySpendLimit()} 个灵感值</li>
           </ul>
         </div>
         {!isAuthenticated && (

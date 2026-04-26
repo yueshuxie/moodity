@@ -1,6 +1,7 @@
 import { lazy, useEffect, useState } from "react";
 import { createBrowserRouter, Navigate, isRouteErrorResponse, useRouteError } from "react-router";
 import { Root } from "./pages/Root";
+import { Play } from "./pages/Play";
 
 const RETRY_DELAYS = [300, 700, 1200] as const;
 
@@ -30,9 +31,6 @@ const createResilientLazy = <T,>(loader: () => Promise<{ default: T }>) =>
     throw lastError;
   });
 
-const Play = createResilientLazy(() =>
-  import("./pages/Play").then((module) => ({ default: module.Play })),
-);
 const Create = createResilientLazy(() =>
   import("./pages/Create").then((module) => ({ default: module.Create })),
 );
@@ -176,7 +174,6 @@ function RouteErrorElement() {
 
 const preloadTabRoutes = [
   () => import("./pages/Create"),
-  () => import("./pages/Play"),
   () => import("./pages/Discover"),
   () => import("./pages/Profile"),
 ];
@@ -190,6 +187,76 @@ export const prefetchTabChunks = () => {
     );
   }
   return prefetchPromise;
+};
+
+/**
+ * 分层预加载映射：当前页面路径 → 可能访问的二级/三级页面
+ * 浏览器 ES module 缓存保证重复路径不会重复下载
+ */
+const PREFETCH_MAP: Record<string, (() => Promise<unknown>)[]> = {
+  // 发现页 → 歌曲详情、用户主页
+  '/discover': [
+    () => import("./pages/MusicDetail"),
+    () => import("./pages/UserProfile"),
+  ],
+  // 播放页（首页）→ 歌曲详情（分享链接）、用户主页
+  '/play': [
+    () => import("./pages/MusicDetail"),
+    () => import("./pages/UserProfile"),
+  ],
+  // 创作页 → 简易创作、高级创作
+  '/create': [
+    () => import("./pages/CreateFormSimple"),
+    () => import("./pages/CreateFormAdvanced"),
+  ],
+  // 简易创作 → 高级创作、积分任务
+  '/create/new': [
+    () => import("./pages/CreateFormAdvanced"),
+    () => import("./pages/CreditsTaskCenter"),
+  ],
+  // 个人中心 → 我的音乐列表、创作者信息、版权管理、积分任务、关注列表
+  '/profile': [
+    () => import("./pages/MyMusicList"),
+    () => import("./pages/CreatorInfo"),
+    () => import("./pages/CopyrightManagement"),
+    () => import("./pages/CreditsTaskCenter"),
+    () => import("./pages/FollowList"),
+  ],
+  // 歌曲详情 → 用户主页、版权流程
+  '/music': [
+    () => import("./pages/UserProfile"),
+    () => import("./pages/CopyrightFlow"),
+  ],
+  // 版权管理 → 版权流程
+  '/profile/copyright': [
+    () => import("./pages/CopyrightFlow"),
+  ],
+  // 积分任务中心 → 积分历史、首次分享引导、推荐输入
+  '/credits/tasks': [
+    () => import("./pages/CreditsHistory"),
+    () => import("./pages/FirstShareGuide"),
+    () => import("./pages/ReferralInput"),
+  ],
+};
+
+/**
+ * 根据当前路径预加载关联页面
+ */
+export const prefetchRelatedRoutes = (pathname: string) => {
+  // 精确匹配
+  const exactTargets = PREFETCH_MAP[pathname];
+  if (exactTargets) {
+    void Promise.all(exactTargets.map((fn) => fn().catch(() => {})));
+    return;
+  }
+
+  // 前缀匹配（如 /music/:id 匹配 /music）
+  for (const prefix of Object.keys(PREFETCH_MAP)) {
+    if (pathname.startsWith(prefix)) {
+      void Promise.all(PREFETCH_MAP[prefix].map((fn) => fn().catch(() => {})));
+      return;
+    }
+  }
 };
 
 export const router = createBrowserRouter([
@@ -209,7 +276,6 @@ export const router = createBrowserRouter([
       { path: "profile/music/:type", element: <MyMusicList /> },
       { path: "profile/creator-info", element: <CreatorInfo /> },
       { path: "profile/copyright", element: <CopyrightManagement /> },
-      { path: "music/:id", element: <MusicDetail /> },
       { path: "copyright/:id", element: <CopyrightFlow /> },
       { path: "user/:userId", element: <UserProfile /> },
       { path: "user/:userId/:type", element: <FollowList /> },
@@ -229,6 +295,11 @@ export const router = createBrowserRouter([
   },
   {
     path: "/share/:token",
+    element: <MusicDetail />,
+    errorElement: <RouteErrorElement />,
+  },
+  {
+    path: "/music/:id",
     element: <MusicDetail />,
     errorElement: <RouteErrorElement />,
   },

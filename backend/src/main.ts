@@ -1,5 +1,5 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { ValidationPipe, RequestMethod } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 
@@ -7,7 +7,14 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
   // 全局前缀
-  app.setGlobalPrefix(process.env.API_PREFIX || 'api');
+  app.setGlobalPrefix(process.env.API_PREFIX || 'api', {
+    exclude: [
+      { path: 's/:token', method: RequestMethod.GET },
+      { path: 's/:token/og', method: RequestMethod.GET },
+      { path: 'meta/share/:token', method: RequestMethod.GET },
+      { path: 'meta/share/:token/og', method: RequestMethod.GET },
+    ],
+  });
 
   // CORS 配置
   app.enableCors({

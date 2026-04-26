@@ -9,11 +9,12 @@ import { buildPublicUrl } from "../services/share";
 export function ReferralShare() {
   const navigate = useNavigate();
   const { credits } = useUserCredits();
-  const { referralStats } = useCredits();
+  const { referralStats, getRuleAmount, getReferralCodeExpiryDays } = useCredits();
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const inviteeReward = referralStats?.inviteeReward ?? 10;
-  const inviterReward = referralStats?.inviterReward ?? 5;
+  const inviteeReward = referralStats?.inviteeReward ?? (getRuleAmount('referral_new_user') || 10);
+  const inviterReward = referralStats?.inviterReward ?? (getRuleAmount('referral_referer') || 5);
+  const expiryDays = getReferralCodeExpiryDays();
 
   const shareLink = buildPublicUrl(`/invite/${credits.referralCode}`);
   const shareText = `加入我的音乐创作之旅！使用推荐码 ${credits.referralCode} 注册，立即获得 ${inviteeReward} 个灵感值，开始创作专属音乐！🎵`;
@@ -194,7 +195,7 @@ export function ReferralShare() {
             </div>
             <div className="bg-green-50 rounded-xl p-4 text-center">
               <p className="text-3xl font-bold text-green-600 mb-1">
-                {credits.referredUsers.length * 5}
+                {credits.referredUsers.length * inviterReward}
               </p>
               <p className="text-xs text-gray-600">获得灵感值</p>
             </div>
@@ -286,7 +287,7 @@ export function ReferralShare() {
             </li>
             <li className="flex items-start gap-2">
               <span className="text-amber-600 flex-shrink-0">•</span>
-              <span>推荐码有效期 30 天</span>
+              <span>推荐码有效期 {expiryDays} 天</span>
             </li>
           </ul>
         </motion.div>

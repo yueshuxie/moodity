@@ -1,13 +1,13 @@
-import { useState } from "react";
+import { useState, useEffect, MouseEvent } from "react";
 import { UserPlus, UserCheck } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { useNavigate } from "react-router";
 import { LoginRequiredDialog } from "./LoginRequiredDialog";
 
 interface FollowButtonProps {
-  userId?: string; // 目标用户ID
-  isFollowing?: boolean; // 如果提供了userId则忽略此项
-  onToggle?: (newState: boolean) => void;
+  userId?: string;
+  isFollowing?: boolean;
+  onToggle?: (newState: boolean) => Promise<void> | void;
   size?: "sm" | "md" | "lg";
   variant?: "primary" | "secondary";
 }
@@ -22,27 +22,44 @@ export function FollowButton({
   const { isAuthenticated, user } = useAuth();
   const navigate = useNavigate();
   const [showLoginDialog, setShowLoginDialog] = useState(false);
+  const [isFollowing, setIsFollowing] = useState(Boolean(propIsFollowing));
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // 如果是自己，不显示关注按钮
+  useEffect(() => {
+    setIsFollowing(Boolean(propIsFollowing));
+  }, [propIsFollowing]);
+
   if (userId === user?.id) {
-    return <></>;
+    return null;
   }
 
-  // Use prop or default to false
-  const [isFollowing, setIsFollowing] = useState(propIsFollowing || false);
+  const handleClick = async (e: MouseEvent) => {
+    e.stopPropagation();
 
-  const handleClick = (e: React.MouseEvent) => {
-    e.stopPropagation(); // 防止触发父元素的点击事件
-    
-    // 检查登录状态
     if (!isAuthenticated) {
       setShowLoginDialog(true);
       return;
     }
-    
+
+    if (isSubmitting) {
+      return;
+    }
+
     const newState = !isFollowing;
     setIsFollowing(newState);
-    onToggle?.(newState);
+    setIsSubmitting(true);
+
+    if (onToggle) {
+      try {
+        await onToggle(newState);
+      } catch {
+        setIsFollowing(!newState);
+      } finally {
+        setIsSubmitting(false);
+      }
+    } else {
+      setIsSubmitting(false);
+    }
   };
 
   const sizeClasses = {
@@ -57,54 +74,8 @@ export function FollowButton({
     lg: "w-5 h-5",
   };
 
-  if (isFollowing) {
-    return (
-      <>
-        <button
-          onClick={handleClick}
-          className={`
-            ${sizeClasses[size]}
-            flex items-center justify-center
-            bg-white/90 text-gray-700
-            hover:bg-white
-            rounded-full font-medium transition-all
-            ${variant === "secondary" ? "border border-gray-300" : ""}
-          `}
-        >
-          <UserCheck className={iconSizes[size]} />
-          <span>已关注</span>
-        </button>
-        <LoginRequiredDialog
-          open={showLoginDialog}
-          onOpenChange={setShowLoginDialog}
-          feature="关注用户"
-          onConfirm={() => {
-            setShowLoginDialog(false);
-            navigate("/login");
-          }}
-        />
-      </>
-    );
-  }
-
   return (
     <>
-      <button
-        onClick={handleClick}
-        className={`
-          ${sizeClasses[size]}
-          flex items-center justify-center
-          ${
-            variant === "primary"
-              ? "bg-white/90 hover:bg-white text-indigo-600"
-              : "bg-white text-indigo-600 border border-indigo-600 hover:bg-indigo-50"
-          }
-          rounded-full font-medium transition-all shadow-sm
-        `}
-      >
-        <UserPlus className={iconSizes[size]} />
-        <span>关注</span>
-      </button>
       <LoginRequiredDialog
         open={showLoginDialog}
         onOpenChange={setShowLoginDialog}
@@ -114,6 +85,40 @@ export function FollowButton({
           navigate("/login");
         }}
       />
+
+      <button
+        onClick={handleClick}
+        disabled={isSubmitting}
+        className={`
+          ${sizeClasses[size]}
+          flex items-center justify-center
+          ${isFollowing
+            ? `
+              bg-white/90 text-gray-700
+              hover:bg-white
+              ${variant === "secondary" ? "border border-gray-300" : ""}
+            `
+            : variant === "primary"
+              ? "bg-white/90 hover:bg-white text-indigo-600"
+              : "bg-white text-indigo-600 border border-indigo-600 hover:bg-indigo-50"
+          }
+          rounded-full font-medium transition-all
+          ${isFollowing ? "" : "shadow-sm"}
+          disabled:opacity-60 disabled:cursor-not-allowed
+        `}
+      >
+        {isFollowing ? (
+          <>
+            <UserCheck className={iconSizes[size]} />
+            <span>已关注</span>
+          </>
+        ) : (
+          <>
+            <UserPlus className={iconSizes[size]} />
+            <span>关注</span>
+          </>
+        )}
+      </button>
     </>
   );
 }

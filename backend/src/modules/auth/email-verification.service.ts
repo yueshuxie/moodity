@@ -1,6 +1,16 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { randomBytes } from 'crypto';
+import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { RedisService } from '../../providers/redis.service';
+import { ResendMailService } from '../../providers/resend-mail.service';
+import { User } from '../user/entities/user.entity';
 
 interface EmailVerificationCode {
   email: string;
@@ -17,12 +27,29 @@ export class EmailVerificationService {
   private readonly CODE_EXPIRY_MINUTES = 10;
   private readonly CODE_LENGTH = 6;
 
-  constructor(private readonly redisService: RedisService) {}
+  constructor(
+    @InjectRepository(User)
+    private readonly userRepository: Repository<User>,
+    private readonly redisService: RedisService,
+    private readonly configService: ConfigService,
+    private readonly resendMailService: ResendMailService,
+  ) {}
 
   async sendVerificationCode(
     email: string,
     purpose: 'register' | 'reset_password' | 'change_email' = 'register',
   ): Promise<{ success: boolean; code?: string; message: string }> {
+    if (purpose === 'register') {
+      const existingUser = await this.userRepository.findOne({
+        where: { email },
+        select: ['id'],
+      });
+
+      if (existingUser) {
+        throw new ConflictException('该邮箱已注册，请直接登录');
+      }
+    }
+
     const code = this.generateNumericCode(this.CODE_LENGTH);
     const expiresAt = Date.now() + this.CODE_EXPIRY_MINUTES * 60 * 1000;
 
@@ -37,11 +64,41 @@ export class EmailVerificationService {
 
     this.logger.log(`Generated verification code for ${email}`);
 
-    const isDev = process.env.NODE_ENV === 'development';
+    const shouldReturnCode = this.shouldReturnCode();
+
+    if (this.resendMailService.isEnabled()) {
+      try {
+        await this.resendMailService.sendVerificationCode({
+          email,
+          code,
+          purpose,
+          expiryMinutes: this.CODE_EXPIRY_MINUTES,
+        });
+
+        return {
+          success: true,
+          code: shouldReturnCode ? code : undefined,
+          message: shouldReturnCode
+            ? '验证码已发送到您的邮箱（开发模式同时返回验证码）'
+            : '验证码已发送到您的邮箱',
+        };
+      } catch (error) {
+        await this.redisService.del(key);
+        throw error;
+      }
+    }
+
+    if (!shouldReturnCode) {
+      await this.redisService.del(key);
+      throw new ServiceUnavailableException('邮件服务未配置，暂时无法发送验证码');
+    }
+
+    this.logger.warn(`Verification email delivery skipped for ${email}; using development fallback`);
+
     return {
       success: true,
-      code: isDev ? code : undefined,
-      message: isDev ? '验证码已生成（开发模式）' : '验证码已发送到您的邮箱',
+      code,
+      message: '验证码已生成（开发模式）',
     };
   }
 
@@ -85,5 +142,11 @@ export class EmailVerificationService {
       code += digits[randomValues[i] % digits.length];
     }
     return code;
+  }
+
+  private shouldReturnCode(): boolean {
+    const isDev = this.configService.get<string>('NODE_ENV', 'development') === 'development';
+    const enabled = this.configService.get<string>('EMAIL_DEV_RETURN_CODE', 'true') !== 'false';
+    return isDev && enabled;
   }
 }

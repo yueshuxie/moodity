@@ -371,6 +371,7 @@ export class AdminService {
         scenePreset: music.scenePreset,
         style: music.style,
         moodSceneId: music.moodSceneId,
+        generationPrompt: music.generationPrompt,
         author: music.author
           ? {
               id: music.author.id,
@@ -401,6 +402,13 @@ export class AdminService {
       throw new NotFoundException('音乐不存在');
     }
 
+    const generationJob = music.generationJobId
+      ? await this.generationJobRepository.findOne({
+          where: { id: music.generationJobId },
+          select: ['id', 'aiInputs'],
+        })
+      : null;
+
     return {
       id: music.id,
       title: music.title,
@@ -419,7 +427,9 @@ export class AdminService {
       scenePreset: music.scenePreset,
       style: music.style,
       moodSceneId: music.moodSceneId,
+      generationPrompt: music.generationPrompt,
       resolvedConfig: music.resolvedConfig,
+      aiInputs: generationJob?.aiInputs || null,
       themeId: music.themeId,
       themeVersion: music.themeVersion,
       visualSeed: music.visualSeed,

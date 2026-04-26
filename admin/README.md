@@ -1,73 +1,68 @@
-# React + TypeScript + Vite
+# Emotion Music Admin
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+管理后台前端，基于 React + TypeScript + Vite。
 
-Currently, two official plugins are available:
+## 开发环境
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+推荐与 `backend` 分开启动：
 
-## React Compiler
+```bash
+# 1. 先启动后端开发栈
+cd ../backend
+docker compose up -d
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+# 2. 再启动管理后台
+cd ../admin
+docker compose up -d
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+默认访问地址：
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+- 管理后台：`http://localhost:3050`
+- 后端 API：`http://localhost:3000/api`
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+当前 `admin/docker-compose.yml` 的运行方式是：
+
+- 使用 `node:20-alpine` 启动 Vite dev server
+- 对外暴露 `3050`
+- 通过共享 Docker 网络 `emotion_music_dev_network` 访问后端
+- 将浏览器发出的 `/api` 请求代理到 `emotion_music_api:3000`
+
+## 本地直接运行
+
+```bash
+npm install
+npm run dev
 ```
+
+如果不是通过 Docker 共享网络运行，而是直接在宿主机启动后端，可在 `.env` 中设置：
+
+```bash
+VITE_DEV_PROXY_TARGET=http://127.0.0.1:3000
+```
+
+## 生产环境（静态构建）
+
+```bash
+cp .env.example .env.prod || cp .env.prod.example .env.prod
+npm install
+npm run build
+```
+
+默认产物：`admin/dist`，交由 `Nginx` 对应站点目录托管（例如 `~/nginx/sites/moodity.admin`）。
+
+说明：
+
+- `/api` 由 `VITE_API_URL` 注入到构建阶段，最终运行时直接请求 `https://api.moodity.xyz/api`（或你配置的地址）
+
+## 相关文件
+
+- [docker-compose.yml](/home/ubuntu/workshop3/admin/docker-compose.yml)
+- [Dockerfile](/home/ubuntu/workshop3/admin/Dockerfile)
+- [vite.config.ts](/home/ubuntu/workshop3/admin/vite.config.ts)
+- [nginx.conf](/home/ubuntu/workshop3/admin/nginx.conf)
+
+说明：
+
+- 当前 `nginx.conf` 主要用于后续生产态静态分发
+- 当前开发环境默认不依赖 Nginx

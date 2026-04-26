@@ -1,0 +1,11 @@
+FROM node:20-alpine
+
+WORKDIR /app
+
+# Install dependencies only; source code is bind-mounted in development.
+COPY package*.json ./
+RUN npm install
+
+EXPOSE 3000
+
+CMD ["npm", "run", "start:dev"]

@@ -8,6 +8,7 @@ import api from '../../services/api';
 interface Music {
   id: string;
   title: string;
+  generationPrompt?: string | null;
   audioUrl?: string | null;
   author: { name: string };
   visibility: string;
@@ -102,6 +103,18 @@ export default function Musics() {
         <Button type="link" style={{ padding: 0 }} onClick={() => navigate(`/musics/${record.id}`)}>
           {record.title}
         </Button>
+      ),
+    },
+    {
+      title: '生成提示词',
+      dataIndex: 'generationPrompt',
+      width: 180,
+      render: (value?: string | null) => (
+        value ? (
+          <Tooltip title={value}>
+            <span>{value.length > 24 ? `${value.slice(0, 24)}...` : value}</span>
+          </Tooltip>
+        ) : '-'
       ),
     },
     { title: '作者', dataIndex: ['author', 'name'], width: 120 },

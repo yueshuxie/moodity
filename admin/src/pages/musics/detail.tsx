@@ -70,6 +70,35 @@ export default function MusicDetail() {
     return JSON.stringify(music.resolvedConfig, null, 2);
   }, [music?.resolvedConfig]);
 
+  const llmPackageInputDisplay = useMemo(() => {
+    const aiInputs = music?.aiInputs;
+    if (!aiInputs) {
+      return null;
+    }
+
+    const packageInput = aiInputs.llmPackageInput || aiInputs.promptOptimizationLlmInput;
+    return packageInput ? JSON.stringify(packageInput, null, 2) : null;
+  }, [music?.aiInputs]);
+
+  const llmPackageOutputDisplay = useMemo(() => {
+    const aiInputs = music?.aiInputs;
+    if (!aiInputs) {
+      return null;
+    }
+
+    return aiInputs.llmPackageOutput
+      ? JSON.stringify(aiInputs.llmPackageOutput, null, 2)
+      : null;
+  }, [music?.aiInputs]);
+
+  const minimaxFinalInputDisplay = useMemo(() => {
+    if (!music?.aiInputs?.minimaxFinalInput) {
+      return null;
+    }
+
+    return JSON.stringify(music.aiInputs.minimaxFinalInput, null, 2);
+  }, [music?.aiInputs?.minimaxFinalInput]);
+
   const handleTogglePlay = async () => {
     if (!audioRef.current || !music?.audioUrl) {
       message.error('该音乐暂无可播放音频');
@@ -151,8 +180,7 @@ export default function MusicDetail() {
           </Descriptions>
 
           <div>
-            <Typography.Text strong>描述</Typography.Text>
-            <Card size="small" style={{ marginTop: 8 }}>
+            <Card size="small" title="描述" style={{ marginTop: 8 }}>
               <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', marginBottom: 0 }}>
                 {music.description || '暂无描述'}
               </Typography.Paragraph>
@@ -160,10 +188,17 @@ export default function MusicDetail() {
           </div>
 
           <div>
-            <Typography.Text strong>歌词</Typography.Text>
-            <Card size="small" style={{ marginTop: 8 }}>
+            <Card size="small" title="歌词" style={{ marginTop: 8 }}>
               <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', marginBottom: 0 }}>
                 {lyricDisplay}
+              </Typography.Paragraph>
+            </Card>
+          </div>
+
+          <div>
+            <Card size="small" title="Prompt" style={{ marginTop: 8 }}>
+              <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', marginBottom: 0 }}>
+                {music.generationPrompt || '暂无 Prompt'}
               </Typography.Paragraph>
             </Card>
           </div>
@@ -190,6 +225,51 @@ export default function MusicDetail() {
                 </Typography.Paragraph>
               ) : (
                 <Typography.Text type="secondary">暂无 resolved config</Typography.Text>
+              )}
+            </Card>
+          </div>
+
+          <div>
+            <Typography.Text strong>LLM Package Input</Typography.Text>
+            <Card size="small" style={{ marginTop: 8 }}>
+              {llmPackageInputDisplay ? (
+                <Typography.Paragraph
+                  style={{ whiteSpace: 'pre-wrap', marginBottom: 0, fontFamily: 'monospace' }}
+                >
+                  {llmPackageInputDisplay}
+                </Typography.Paragraph>
+              ) : (
+                <Typography.Text type="secondary">暂无 LLM package 输入</Typography.Text>
+              )}
+            </Card>
+          </div>
+
+          <div>
+            <Typography.Text strong>LLM Package Output</Typography.Text>
+            <Card size="small" style={{ marginTop: 8 }}>
+              {llmPackageOutputDisplay ? (
+                <Typography.Paragraph
+                  style={{ whiteSpace: 'pre-wrap', marginBottom: 0, fontFamily: 'monospace' }}
+                >
+                  {llmPackageOutputDisplay}
+                </Typography.Paragraph>
+              ) : (
+                <Typography.Text type="secondary">暂无 LLM package 输出</Typography.Text>
+              )}
+            </Card>
+          </div>
+
+          <div>
+            <Typography.Text strong>MiniMax Final Input</Typography.Text>
+            <Card size="small" style={{ marginTop: 8 }}>
+              {minimaxFinalInputDisplay ? (
+                <Typography.Paragraph
+                  style={{ whiteSpace: 'pre-wrap', marginBottom: 0, fontFamily: 'monospace' }}
+                >
+                  {minimaxFinalInputDisplay}
+                </Typography.Paragraph>
+              ) : (
+                <Typography.Text type="secondary">暂无 MiniMax 最终输入</Typography.Text>
               )}
             </Card>
           </div>

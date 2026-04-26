@@ -81,10 +81,29 @@ pnpm install
 pnpm dev
 ```
 
-### 构建生产版本
+### 使用 Docker 启动开发环境
 ```bash
+cd ../backend
+docker compose up -d
+
+cd ../webapp
+docker compose up -d
+```
+
+### 生产环境（静态构建）
+```bash
+cd webapp
+cp .env .env.prod || cp .env.prod.example .env.prod
+pnpm install
 pnpm build
 ```
+
+默认产物：`webapp/dist`，按正式环境的 `./dist` 上传到 `Nginx` 对应站点目录。
+
+### 说明
+
+- 当前推荐不直接运行 `docker-compose.prod.yml` 对外服务（便于与 `Nginx` 统一入口分发）。
+- `webapp/docker-compose.yml` 仅用于开发环境，当前通过共享网络代理到 `backend:3000`。
 
 ---
 

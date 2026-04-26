@@ -2,11 +2,16 @@ import { X, Sparkles, Gift, Shield, Share2 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { useNavigate } from "react-router";
 import { useAtom } from "jotai";
-import { showInsufficientCreditsAtom } from "../contexts/CreditsContext";
+import { showInsufficientCreditsAtom, useCredits } from "../contexts/CreditsContext";
 
 export function InsufficientCreditsDialog() {
   const navigate = useNavigate();
   const [showDialog, setShowDialog] = useAtom(showInsufficientCreditsAtom);
+  const { getCreateMusicCost, getRuleAmount } = useCredits();
+  const dailyLoginReward = getRuleAmount('daily_login') || 3;
+  const referralReward = getRuleAmount('referral_new_user') || 10;
+  const copyrightReward = getRuleAmount('copyright_registration') || 10;
+  const inviteReward = getRuleAmount('referral_referer') || 5;
 
   const handleClose = () => {
     setShowDialog(false);
@@ -57,7 +62,7 @@ export function InsufficientCreditsDialog() {
                   灵感值不足 😢
                 </h2>
                 <p className="text-white/90 text-sm">
-                  创作音乐需要消耗 1 个灵感值
+                  创作音乐需要消耗 {getCreateMusicCost()} 个灵感值
                 </p>
               </div>
 
@@ -77,7 +82,7 @@ export function InsufficientCreditsDialog() {
                       <p className="text-sm font-medium text-gray-900">每日登录</p>
                       <p className="text-xs text-gray-600">明天再来</p>
                     </div>
-                    <span className="text-sm font-bold text-indigo-600">+3</span>
+                    <span className="text-sm font-bold text-indigo-600">+{dailyLoginReward}</span>
                   </div>
 
                   <div className="flex items-center gap-3 p-3 bg-gradient-to-r from-purple-50 to-pink-50 rounded-xl border border-purple-100">
@@ -88,7 +93,7 @@ export function InsufficientCreditsDialog() {
                       <p className="text-sm font-medium text-gray-900">输入推荐码</p>
                       <p className="text-xs text-gray-600">首次输入</p>
                     </div>
-                    <span className="text-sm font-bold text-purple-600">+20</span>
+                    <span className="text-sm font-bold text-purple-600">+{referralReward}</span>
                   </div>
 
                   <div className="flex items-center gap-3 p-3 bg-gradient-to-r from-green-50 to-emerald-50 rounded-xl border border-green-100">
@@ -99,7 +104,7 @@ export function InsufficientCreditsDialog() {
                       <p className="text-sm font-medium text-gray-900">版权登记</p>
                       <p className="text-xs text-gray-600">首次完成</p>
                     </div>
-                    <span className="text-sm font-bold text-green-600">+10</span>
+                    <span className="text-sm font-bold text-green-600">+{copyrightReward}</span>
                   </div>
 
                   <div className="flex items-center gap-3 p-3 bg-gradient-to-r from-amber-50 to-orange-50 rounded-xl border border-amber-100">
@@ -110,7 +115,7 @@ export function InsufficientCreditsDialog() {
                       <p className="text-sm font-medium text-gray-900">邀请好友</p>
                       <p className="text-xs text-gray-600">每邀1人</p>
                     </div>
-                    <span className="text-sm font-bold text-amber-600">+5</span>
+                    <span className="text-sm font-bold text-amber-600">+{inviteReward}</span>
                   </div>
                 </div>
 

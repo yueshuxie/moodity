@@ -383,7 +383,7 @@ export class CreateMoodSceneDto {
   @ApiProperty({
     example: {
       emotionType: 'melancholy',
-      scenePreset: 'sleep',
+      scenePreset: 'self_listening',
       style: 'ambient',
       instruments: ['piano', 'strings'],
       tempo: 'slow',
@@ -457,7 +457,7 @@ export class UpdateMoodSceneDto {
   @ApiPropertyOptional({
     example: {
       emotionType: 'melancholy',
-      scenePreset: 'sleep',
+      scenePreset: 'self_listening',
       style: 'ambient',
       instruments: ['piano', 'strings'],
       tempo: 'slow',

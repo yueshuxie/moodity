@@ -5,6 +5,12 @@ import { useAuth } from "../contexts/AuthContext";
 import { UserAvatar } from "../components/UserAvatar";
 import { toast } from "sonner";
 import { ApiError, uploadFile, userApi, getAccessToken } from "../services/api";
+import {
+  FORM_LIMITS,
+  sanitizeSingleLineInput,
+  validateCreatorBio,
+  validateCreatorName,
+} from "../services/formValidation";
 
 const CREATOR_PROFILE_DRAFT_KEY = 'gm_creator_profile_draft_v1';
 const MAX_AVATAR_FILE_SIZE_BYTES = 100 * 1024;
@@ -17,8 +23,63 @@ interface CreatorProfileDraft {
   bio: string;
 }
 
+function base64UrlDecode(raw: string): string | null {
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    const normalized = raw.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+    return atob(padded);
+  } catch {
+    return null;
+  }
+}
+
+function getCreatorScope(): string {
+  const token = getAccessToken();
+  if (!token) {
+    return "guest";
+  }
+
+  const parts = token.split(".");
+  if (parts.length < 2) {
+    return "guest";
+  }
+
+  const payloadRaw = base64UrlDecode(parts[1]);
+  if (!payloadRaw) {
+    return "guest";
+  }
+
+  try {
+    const payload = JSON.parse(payloadRaw) as {
+      sub?: string;
+      userId?: string;
+      id?: string;
+      uid?: string;
+      email?: string;
+    };
+    const rawScope =
+      payload.sub ||
+      payload.userId ||
+      payload.id ||
+      payload.uid ||
+      payload.email ||
+      "guest";
+    return rawScope.trim().replace(/[^a-zA-Z0-9_.-]/g, "_") || "guest";
+  } catch {
+    return "guest";
+  }
+}
+
+function getCreatorProfileDraftStorageKey() {
+  return `${CREATOR_PROFILE_DRAFT_KEY}_${getCreatorScope()}`;
+}
+
 function loadCreatorProfileDraft(): CreatorProfileDraft | null {
-  const raw = localStorage.getItem(CREATOR_PROFILE_DRAFT_KEY);
+  const raw = localStorage.getItem(getCreatorProfileDraftStorageKey());
   if (!raw) {
     return null;
   }
@@ -191,9 +252,16 @@ export function CreatorInfo() {
   const [resolvedEmail, setResolvedEmail] = useState<string>("");
   const [avatarUrl, setAvatarUrl] = useState(user?.avatar || "");
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [formData, setFormData] = useState<CreatorProfileDraft>({
-    name: initialProfileDraft?.name || user?.name || "",
-    bio: initialProfileDraft?.bio || user?.bio || "",
+    name: sanitizeSingleLineInput(
+      initialProfileDraft?.name || user?.name || "",
+      FORM_LIMITS.creatorNameMaxLength,
+    ),
+    bio: sanitizeSingleLineInput(
+      initialProfileDraft?.bio || user?.bio || "",
+      FORM_LIMITS.creatorBioMaxLength,
+    ),
   });
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
@@ -242,8 +310,14 @@ export function CreatorInfo() {
   useEffect(() => {
     setAvatarUrl(user?.avatar || "");
     setFormData({
-      name: initialProfileDraft?.name || user?.name || "",
-      bio: initialProfileDraft?.bio || user?.bio || "",
+      name: sanitizeSingleLineInput(
+        initialProfileDraft?.name || user?.name || "",
+        FORM_LIMITS.creatorNameMaxLength,
+      ),
+      bio: sanitizeSingleLineInput(
+        initialProfileDraft?.bio || user?.bio || "",
+        FORM_LIMITS.creatorBioMaxLength,
+      ),
     });
   }, [initialProfileDraft, user?.avatar, user?.bio, user?.name]);
 
@@ -314,19 +388,63 @@ export function CreatorInfo() {
   };
 
   const handleSave = async () => {
-    localStorage.setItem(
-      CREATOR_PROFILE_DRAFT_KEY,
-      JSON.stringify({
-        name: formData.name.trim(),
-        bio: formData.bio.trim(),
-      }),
-    );
-    setFormData((current) => ({
-      name: current.name.trim(),
-      bio: current.bio.trim(),
-    }));
-    setIsEditing(false);
-    toast.success("资料草稿已保存在当前设备");
+    if (isSavingProfile) {
+      return;
+    }
+
+    const nameValidation = validateCreatorName(formData.name);
+    if (nameValidation.error) {
+      toast.error(nameValidation.error);
+      return;
+    }
+
+    const bioValidation = validateCreatorBio(formData.bio);
+    if (bioValidation.error) {
+      toast.error(bioValidation.error);
+      return;
+    }
+
+    setIsSavingProfile(true);
+    try {
+      const normalizedProfile = {
+        name: nameValidation.value,
+        bio: bioValidation.value,
+      };
+
+      await userApi.updateProfile(normalizedProfile);
+      await refreshUser();
+      localStorage.setItem(
+        getCreatorProfileDraftStorageKey(),
+        JSON.stringify(normalizedProfile),
+      );
+      setFormData(normalizedProfile);
+      setIsEditing(false);
+      toast.success("资料已更新");
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        (error.statusCode === 404 || error.statusCode === 405 || /未支持|不支持|缺少/.test(error.message || ""))
+      ) {
+        localStorage.setItem(
+          getCreatorProfileDraftStorageKey(),
+          JSON.stringify({
+            name: nameValidation.value,
+            bio: bioValidation.value,
+          }),
+        );
+        setFormData({
+          name: nameValidation.value,
+          bio: bioValidation.value,
+        });
+        setIsEditing(false);
+        toast.success("后端未提供资料更新能力，已本地保存当前信息");
+        return;
+      }
+
+      toast.error((error as Error)?.message || "资料保存失败");
+    } finally {
+      setIsSavingProfile(false);
+    }
   };
 
   return (
@@ -342,8 +460,10 @@ export function CreatorInfo() {
           </button>
           <h1 className="text-xl font-semibold">创作者信息</h1>
           {isEditing ? (
-            <button
+              <button
               onClick={handleSave}
+              disabled={isSavingProfile}
+              aria-busy={isSavingProfile}
               className="flex items-center gap-1 text-indigo-600 hover:text-indigo-700 font-medium"
             >
               <Save className="w-5 h-5" />
@@ -400,14 +520,20 @@ export function CreatorInfo() {
           <div className="mb-4">
             <label className="block text-sm text-gray-500 mb-2">昵称</label>
             {isEditing ? (
-              <input
-                type="text"
-                value={formData.name}
-                onChange={(e) =>
-                  setFormData({ ...formData, name: e.target.value })
-                }
-                className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
-              />
+                <input
+                  type="text"
+                  value={formData.name}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      name: sanitizeSingleLineInput(
+                        e.target.value,
+                        FORM_LIMITS.creatorNameMaxLength,
+                      ),
+                    })
+                  }
+                  className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                />
             ) : (
               <p className="text-base text-gray-900">{formData.name}</p>
             )}
@@ -417,12 +543,18 @@ export function CreatorInfo() {
           <div>
             <label className="block text-sm text-gray-500 mb-2">个人简介</label>
             {isEditing ? (
-              <textarea
-                value={formData.bio}
-                onChange={(e) =>
-                  setFormData({ ...formData, bio: e.target.value })
-                }
-                rows={3}
+                <textarea
+                  value={formData.bio}
+                  onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    bio: sanitizeSingleLineInput(
+                      e.target.value,
+                      FORM_LIMITS.creatorBioMaxLength,
+                    ),
+                  })
+                  }
+                  rows={3}
                 placeholder="介绍一下自己吧..."
                 className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 resize-none"
               />

@@ -1,0 +1,126 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.prod
+    container_name: emotion_music_api_prod
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env.prod
+    environment:
+      - NODE_ENV=production
+      - FRONTEND_URL=${FRONTEND_URL:-https://app.moodity.xyz}
+      - SHARE_BASE_URL=${SHARE_BASE_URL:-https://api.moodity.xyz}
+      - DATABASE_HOST=postgres
+      - DATABASE_PORT=5432
+      - DATABASE_USER=${DATABASE_USER:-emotion_music}
+      - DATABASE_PASSWORD=${DATABASE_PASSWORD:-emotion_music_password}
+      - DATABASE_NAME=${DATABASE_NAME:-emotion_music}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_EXPIRES_IN=${JWT_EXPIRES_IN:-7d}
+      - JWT_REFRESH_EXPIRES_IN=${JWT_REFRESH_EXPIRES_IN:-30d}
+      - RMC_RPC_URL=${RMC_RPC_URL:-https://redmansion.io/srpc}
+      - RMC_CONTRACT_ADDRESS=${RMC_CONTRACT_ADDRESS:-0x0000000000000000000000000000000000009000}
+      - RMC_CHAIN_ID=${RMC_CHAIN_ID:-192}
+      - COPYRIGHT_RELAY_PROVIDER=${COPYRIGHT_RELAY_PROVIDER:-local}
+      - OTSLESS_BASE_URL=${OTSLESS_BASE_URL:-http://host.docker.internal:3041}
+      - OTSLESS_API_KEY=${OTSLESS_API_KEY:-}
+      - OTSLESS_TIMEOUT_MS=${OTSLESS_TIMEOUT_MS:-10000}
+      - OTSLESS_RELAY_CLAIM_PATH=${OTSLESS_RELAY_CLAIM_PATH:-/api/v1/relay/claim}
+      - OTSLESS_RELAY_PUBLISH_PATH=${OTSLESS_RELAY_PUBLISH_PATH:-/api/v1/relay/publish}
+      - OTSLESS_RELAY_JOB_PATH=${OTSLESS_RELAY_JOB_PATH:-/api/v1/relay/jobs}
+      - STORAGE_PROVIDER=${STORAGE_PROVIDER:-s3}
+      - AWS_REGION=${AWS_REGION:-ap-northeast-1}
+      - AWS_S3_BUCKET=${AWS_S3_BUCKET:-emotion-music}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-}
+      - AWS_S3_ENDPOINT=${AWS_S3_ENDPOINT:-}
+      - AWS_S3_PUBLIC_BASE_URL=${AWS_S3_PUBLIC_BASE_URL:-}
+      - AWS_S3_CDN_URL=${AWS_S3_CDN_URL:-}
+      - AWS_S3_FORCE_PATH_STYLE=${AWS_S3_FORCE_PATH_STYLE:-false}
+      - STORAGE_ENDPOINT=${STORAGE_ENDPOINT:-}
+      - STORAGE_ACCESS_KEY=${STORAGE_ACCESS_KEY:-}
+      - STORAGE_SECRET_KEY=${STORAGE_SECRET_KEY:-}
+      - STORAGE_BUCKET=${STORAGE_BUCKET:-emotion-music}
+      - STORAGE_PUBLIC_BASE_URL=${STORAGE_PUBLIC_BASE_URL:-}
+      - STORAGE_CDN_URL=${STORAGE_CDN_URL:-}
+      - STORAGE_FORCE_PATH_STYLE=${STORAGE_FORCE_PATH_STYLE:-}
+      - MUSIC_PROVIDER=${MUSIC_PROVIDER:-minimax}
+      - SUNO_API_KEY=${SUNO_API_KEY:-}
+      - SUNO_API_URL=${SUNO_API_URL:-https://api.suno.ai/v1}
+      - UDIO_API_KEY=${UDIO_API_KEY:-}
+      - UDIO_API_URL=${UDIO_API_URL:-https://api.udio.com/v1}
+      - REPLICATE_API_TOKEN=${REPLICATE_API_TOKEN:-}
+      - REPLICATE_API_URL=${REPLICATE_API_URL:-https://api.replicate.com/v1}
+      - ACESTEP_MODEL_VERSION=${ACESTEP_MODEL_VERSION:-280fc4f9ee507577f880a167f639c02622421d8fecf492454320311217b688f1}
+      - MINIMAX_MODEL_VERSION=${MINIMAX_MODEL_VERSION:-cbc53896dce2877b6e6bece908b5f23ebd2629d01cbaaffb9b4507868be6201e}
+      - WEATHER_PROVIDER=${WEATHER_PROVIDER:-auto}
+      - WEATHERAPI_API_KEY=${WEATHERAPI_API_KEY:-}
+      - WEATHERAPI_API_URL=${WEATHERAPI_API_URL:-https://api.weatherapi.com/v1/current.json}
+      - OPENWEATHERMAP_API_KEY=${OPENWEATHERMAP_API_KEY:-}
+      - OPENWEATHERMAP_API_URL=${OPENWEATHERMAP_API_URL:-https://api.openweathermap.org/data/2.5/weather}
+      - WEATHER_PROXY_TIMEOUT_MS=${WEATHER_PROXY_TIMEOUT_MS:-8000}
+      - WEATHER_CACHE_TTL_MS=${WEATHER_CACHE_TTL_MS:-600000}
+      - WEATHER_FALLBACK_TO_MOCK=${WEATHER_FALLBACK_TO_MOCK:-true}
+      - LLM_PROVIDER=${LLM_PROVIDER:-auto}
+      - ZHIPU_API_KEY=${ZHIPU_API_KEY:-}
+      - ZHIPU_BASE_URL=${ZHIPU_BASE_URL:-https://open.bigmodel.cn/api/paas/v4}
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o-mini}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - emotion_music_prod_network
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: emotion_music_db_prod
+    environment:
+      POSTGRES_USER: ${DATABASE_USER:-emotion_music}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-emotion_music_password}
+      POSTGRES_DB: ${DATABASE_NAME:-emotion_music}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-emotion_music}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - emotion_music_prod_network
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: emotion_music_redis_prod
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - emotion_music_prod_network
+    restart: unless-stopped
+
+networks:
+  emotion_music_prod_network:
+    name: emotion_music_prod_network
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:

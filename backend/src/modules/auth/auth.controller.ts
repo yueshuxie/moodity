@@ -52,7 +52,7 @@ export class AuthController {
   @UseGuards(RateLimitGuard)
   @ApiOperation({
     summary: '发送邮箱验证码',
-    description: '向指定邮箱发送6位数字验证码，验证码有效期为10分钟。在开发模式下，验证码会直接在响应中返回。'
+    description: '向指定邮箱发送6位数字验证码，验证码有效期为10分钟。在开发模式且启用 EMAIL_DEV_RETURN_CODE 时，验证码会直接在响应中返回。'
   })
   @ApiResponse({
     status: 200,
@@ -61,7 +61,7 @@ export class AuthController {
     example: {
       success: true,
       code: '123456',
-      message: '验证码已生成（开发模式）'
+      message: '验证码已发送到您的邮箱（开发模式同时返回验证码）'
     }
   })
   @ApiResponse({
@@ -71,6 +71,15 @@ export class AuthController {
       statusCode: 400,
       message: ['email must be an email'],
       error: 'Bad Request'
+    }
+  })
+  @ApiResponse({
+    status: 409,
+    description: '注册场景下邮箱已存在',
+    example: {
+      statusCode: 409,
+      message: '该邮箱已注册，请直接登录',
+      error: 'Conflict'
     }
   })
   async sendVerificationCode(

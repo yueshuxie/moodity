@@ -58,6 +58,8 @@ export class AuthService {
     password: string,
     referralCode?: string,
   ): Promise<AuthResult> {
+    this.logger.log(`Registration started for ${email}`);
+
     // 检查邮箱是否已存在
     const existingUser = await this.userRepository.findOne({
       where: { email },
@@ -93,6 +95,7 @@ export class AuthService {
       const authResult = await this.generateAuthResult(user, queryRunner.manager);
 
       await queryRunner.commitTransaction();
+      this.logger.log(`Registration succeeded for ${email} (userId=${user.id})`);
 
       return authResult;
     } catch (error) {

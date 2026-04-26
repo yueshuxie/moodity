@@ -79,58 +79,170 @@ export const VISUAL_THEME_MANIFEST: Record<string, VisualTheme> = {
     cardGradientClass: 'from-orange-900 via-red-900 to-amber-900',
     playerGradientClass: 'from-orange-900 via-red-900 to-amber-900',
   },
+  'emotion-angry': {
+    themeId: 'emotion-angry',
+    emotionCode: 'angry',
+    colorClass: 'bg-gradient-to-br from-red-800 via-red-950 to-stone-950',
+    gradientClass: 'from-red-800 via-red-950 to-stone-950',
+    cardGradientClass: 'from-red-800 via-red-950 to-stone-950',
+    playerGradientClass: 'from-red-800 via-red-950 to-stone-950',
+  },
+  'emotion-confident': {
+    themeId: 'emotion-confident',
+    emotionCode: 'confident',
+    colorClass: 'bg-gradient-to-br from-amber-500 via-orange-500 to-blue-600',
+    gradientClass: 'from-amber-500 via-orange-500 to-blue-600',
+    cardGradientClass: 'from-amber-500 via-orange-500 to-blue-600',
+    playerGradientClass: 'from-amber-500 via-orange-500 to-blue-600',
+  },
+  'emotion-passionate': {
+    themeId: 'emotion-passionate',
+    emotionCode: 'passionate',
+    colorClass: 'bg-gradient-to-br from-red-600 via-orange-500 to-amber-400',
+    gradientClass: 'from-red-600 via-orange-500 to-amber-400',
+    cardGradientClass: 'from-red-600 via-orange-500 to-amber-400',
+    playerGradientClass: 'from-red-600 via-orange-500 to-amber-400',
+  },
+  'emotion-heartbroken': {
+    themeId: 'emotion-heartbroken',
+    emotionCode: 'heartbroken',
+    colorClass: 'bg-gradient-to-br from-rose-800 via-slate-700 to-zinc-900',
+    gradientClass: 'from-rose-800 via-slate-700 to-zinc-900',
+    cardGradientClass: 'from-rose-800 via-slate-700 to-zinc-900',
+    playerGradientClass: 'from-rose-800 via-slate-700 to-zinc-900',
+  },
+  'emotion-relieved': {
+    themeId: 'emotion-relieved',
+    emotionCode: 'relieved',
+    colorClass: 'bg-gradient-to-br from-teal-500 via-emerald-500 to-lime-500',
+    gradientClass: 'from-teal-500 via-emerald-500 to-lime-500',
+    cardGradientClass: 'from-teal-500 via-emerald-500 to-lime-500',
+    playerGradientClass: 'from-teal-500 via-emerald-500 to-lime-500',
+  },
+  'emotion-nostalgic': {
+    themeId: 'emotion-nostalgic',
+    emotionCode: 'nostalgic',
+    colorClass: 'bg-gradient-to-br from-amber-700 via-orange-800 to-stone-800',
+    gradientClass: 'from-amber-700 via-orange-800 to-stone-800',
+    cardGradientClass: 'from-amber-700 via-orange-800 to-stone-800',
+    playerGradientClass: 'from-amber-700 via-orange-800 to-stone-800',
+  },
+  'emotion-sweet': {
+    themeId: 'emotion-sweet',
+    emotionCode: 'sweet',
+    colorClass: 'bg-gradient-to-br from-pink-400 via-rose-400 to-orange-300',
+    gradientClass: 'from-pink-400 via-rose-400 to-orange-300',
+    cardGradientClass: 'from-pink-400 via-rose-400 to-orange-300',
+    playerGradientClass: 'from-pink-400 via-rose-400 to-orange-300',
+  },
+  'emotion-dark': {
+    themeId: 'emotion-dark',
+    emotionCode: 'dark',
+    colorClass: 'bg-gradient-to-br from-zinc-950 via-slate-900 to-purple-950',
+    gradientClass: 'from-zinc-950 via-slate-900 to-purple-950',
+    cardGradientClass: 'from-zinc-950 via-slate-900 to-purple-950',
+    playerGradientClass: 'from-zinc-950 via-slate-900 to-purple-950',
+  },
+  'emotion-broken': {
+    themeId: 'emotion-broken',
+    emotionCode: 'broken',
+    colorClass: 'bg-gradient-to-br from-slate-700 via-violet-800 to-zinc-900',
+    gradientClass: 'from-slate-700 via-violet-800 to-zinc-900',
+    cardGradientClass: 'from-slate-700 via-violet-800 to-zinc-900',
+    playerGradientClass: 'from-slate-700 via-violet-800 to-zinc-900',
+  },
 };
 
 export const MOOD_SCENE_VISUAL_OVERRIDES: Record<string, MoodSceneVisualOverride> = {
-  'midnight-insomnia': {
-    code: 'midnight-insomnia',
-    gradientClass: 'from-indigo-900 via-purple-900 to-blue-900',
-    cardGradientClass: 'from-indigo-900 via-purple-900 to-blue-900',
+  'breakup-letting-go': {
+    code: 'breakup-letting-go',
+    gradientClass: 'from-rose-900 via-slate-800 to-violet-900',
+    cardGradientClass: 'from-rose-900 via-slate-800 to-violet-900',
   },
-  'rainy-melancholy': {
-    code: 'rainy-melancholy',
-    gradientClass: 'from-slate-700 via-gray-700 to-blue-700',
-    cardGradientClass: 'from-slate-700 via-gray-700 to-blue-700',
+  'social-mood-post': {
+    code: 'social-mood-post',
+    gradientClass: 'from-sky-600 via-cyan-500 to-emerald-500',
+    cardGradientClass: 'from-sky-600 via-cyan-500 to-emerald-500',
   },
-  'morning-energy': {
-    code: 'morning-energy',
-    gradientClass: 'from-orange-400 via-yellow-400 to-amber-400',
-    cardGradientClass: 'from-orange-400 via-yellow-400 to-amber-400',
+  'send-to-someone': {
+    code: 'send-to-someone',
+    gradientClass: 'from-rose-700 via-pink-600 to-fuchsia-600',
+    cardGradientClass: 'from-rose-700 via-pink-600 to-fuchsia-600',
   },
-  'commute-calm': {
-    code: 'commute-calm',
-    gradientClass: 'from-teal-600 via-cyan-600 to-blue-600',
-    cardGradientClass: 'from-teal-600 via-cyan-600 to-blue-600',
+  'short-video-hook': {
+    code: 'short-video-hook',
+    gradientClass: 'from-violet-700 via-fuchsia-600 to-orange-500',
+    cardGradientClass: 'from-violet-700 via-fuchsia-600 to-orange-500',
   },
-  'work-focus': {
-    code: 'work-focus',
-    gradientClass: 'from-gray-600 via-slate-600 to-zinc-600',
-    cardGradientClass: 'from-gray-600 via-slate-600 to-zinc-600',
+  'global-football-carnival': {
+    code: 'global-football-carnival',
+    gradientClass: 'from-emerald-700 via-lime-600 to-yellow-500',
+    cardGradientClass: 'from-emerald-700 via-lime-600 to-yellow-500',
   },
-  'weekend-party': {
-    code: 'weekend-party',
-    gradientClass: 'from-pink-600 via-rose-600 to-red-600',
-    cardGradientClass: 'from-pink-600 via-rose-600 to-red-600',
+  'antiwar-peace-anthem': {
+    code: 'antiwar-peace-anthem',
+    gradientClass: 'from-stone-900 via-red-900 to-amber-700',
+    cardGradientClass: 'from-stone-900 via-red-900 to-amber-700',
   },
-  'cafe-relax': {
-    code: 'cafe-relax',
-    gradientClass: 'from-amber-700 via-orange-700 to-yellow-700',
-    cardGradientClass: 'from-amber-700 via-orange-700 to-yellow-700',
+  'anger-outburst-shout': {
+    code: 'anger-outburst-shout',
+    gradientClass: 'from-red-950 via-orange-900 to-zinc-950',
+    cardGradientClass: 'from-red-950 via-orange-900 to-zinc-950',
   },
-  'missing-someone': {
-    code: 'missing-someone',
-    gradientClass: 'from-pink-800 via-purple-800 to-fuchsia-800',
-    cardGradientClass: 'from-pink-800 via-purple-800 to-fuchsia-800',
+  'urban-anxiety-release': {
+    code: 'urban-anxiety-release',
+    gradientClass: 'from-zinc-950 via-slate-800 to-orange-900',
+    cardGradientClass: 'from-zinc-950 via-slate-800 to-orange-900',
   },
-  'healing-moment': {
-    code: 'healing-moment',
-    gradientClass: 'from-emerald-600 via-green-600 to-teal-600',
-    cardGradientClass: 'from-emerald-600 via-green-600 to-teal-600',
+  'sing-my-love-to-you': {
+    code: 'sing-my-love-to-you',
+    gradientClass: 'from-pink-600 via-rose-500 to-orange-400',
+    cardGradientClass: 'from-pink-600 via-rose-500 to-orange-400',
   },
-  'workout-energy': {
-    code: 'workout-energy',
-    gradientClass: 'from-red-600 via-orange-600 to-yellow-600',
-    cardGradientClass: 'from-red-600 via-orange-600 to-yellow-600',
+  'chinese-style-passion-love': {
+    code: 'chinese-style-passion-love',
+    gradientClass: 'from-red-900 via-amber-700 to-stone-900',
+    cardGradientClass: 'from-red-900 via-amber-700 to-stone-900',
+  },
+  'live-voiceover-bed': {
+    code: 'live-voiceover-bed',
+    gradientClass: 'from-slate-700 via-cyan-700 to-blue-700',
+    cardGradientClass: 'from-slate-700 via-cyan-700 to-blue-700',
+  },
+  'cafe-restaurant-bgm': {
+    code: 'cafe-restaurant-bgm',
+    gradientClass: 'from-amber-800 via-orange-700 to-yellow-700',
+    cardGradientClass: 'from-amber-800 via-orange-700 to-yellow-700',
+  },
+  'store-bgm': {
+    code: 'store-bgm',
+    gradientClass: 'from-lime-600 via-emerald-600 to-teal-600',
+    cardGradientClass: 'from-lime-600 via-emerald-600 to-teal-600',
+  },
+  'fitness-running': {
+    code: 'fitness-running',
+    gradientClass: 'from-red-700 via-orange-600 to-yellow-500',
+    cardGradientClass: 'from-red-700 via-orange-600 to-yellow-500',
+  },
+  'square-dance-together': {
+    code: 'square-dance-together',
+    gradientClass: 'from-orange-600 via-amber-500 to-lime-500',
+    cardGradientClass: 'from-orange-600 via-amber-500 to-lime-500',
+  },
+  'dj-live-party': {
+    code: 'dj-live-party',
+    gradientClass: 'from-fuchsia-800 via-rose-700 to-orange-600',
+    cardGradientClass: 'from-fuchsia-800 via-rose-700 to-orange-600',
+  },
+  'brand-event-promo': {
+    code: 'brand-event-promo',
+    gradientClass: 'from-blue-800 via-indigo-700 to-violet-700',
+    cardGradientClass: 'from-blue-800 via-indigo-700 to-violet-700',
+  },
+  'personal-listening': {
+    code: 'personal-listening',
+    gradientClass: 'from-slate-800 via-blue-800 to-indigo-800',
+    cardGradientClass: 'from-slate-800 via-blue-800 to-indigo-800',
   },
 };
 

@@ -7,15 +7,28 @@ import { useAuth } from './AuthContext';
 export const showInsufficientCreditsAtom = atom<boolean>(false);
 export const showReferralInputAtom = atom<boolean>(false);
 
+// 规则类型
+export interface CreditRule {
+  code: string;
+  name: string;
+  amount: number;
+  type: 'reward' | 'spend' | 'limit';
+  description: string;
+  isActive: boolean;
+}
+
 interface CreditsContextType {
   credits: UserCredits | null;
   history: CreditHistoryItem[];
   historyError: string | null;
   tasks: CreditTask[];
+  rules: CreditRule[];
   referralStats: {
     referralCode: string;
     totalInvited: number;
     totalEarned: number;
+    inviteeReward: number;
+    inviterReward: number;
   } | null;
   isLoading: boolean;
   // Actions
@@ -33,6 +46,11 @@ interface CreditsContextType {
   hasDailyLoginToday: () => boolean;
   // Computed
   canSpend: (amount: number) => boolean;
+  // Rules helpers
+  getRuleAmount: (code: string) => number;
+  getCreateMusicCost: () => number;
+  getDailySpendLimit: () => number;
+  getReferralCodeExpiryDays: () => number;
 }
 
 const CreditsContext = createContext<CreditsContextType | undefined>(undefined);
@@ -43,12 +61,44 @@ export function CreditsProvider({ children }: { children: ReactNode }) {
   const [history, setHistory] = useState<CreditHistoryItem[]>([]);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [tasks, setTasks] = useState<CreditTask[]>([]);
+  const [rules, setRules] = useState<CreditRule[]>([]);
   const [referralStats, setReferralStats] = useState<{
     referralCode: string;
     totalInvited: number;
     totalEarned: number;
+    inviteeReward: number;
+    inviterReward: number;
   } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Refresh rules from API (public, no auth required)
+  const refreshRules = useCallback(async () => {
+    try {
+      const data = await creditsApi.getRules();
+      const rawRules = Array.isArray(data?.rules) ? data.rules : [];
+      setRules(rawRules.filter((r: CreditRule) => r.isActive));
+    } catch {
+      // Rules API is public; failure shouldn't block the app
+    }
+  }, []);
+
+  // Rule helpers
+  const getRuleAmount = useCallback((code: string): number => {
+    const rule = rules.find((r) => r.code === code);
+    return rule?.amount ?? 0;
+  }, [rules]);
+
+  const getCreateMusicCost = useCallback((): number => {
+    return getRuleAmount('create_music') || 1;
+  }, [getRuleAmount]);
+
+  const getDailySpendLimit = useCallback((): number => {
+    return getRuleAmount('max_daily_spend') || 30;
+  }, [getRuleAmount]);
+
+  const getReferralCodeExpiryDays = useCallback((): number => {
+    return getRuleAmount('referral_code_expiry_days') || 30;
+  }, [getRuleAmount]);
 
   // Refresh credits from API
   const refreshCredits = useCallback(async () => {
@@ -102,6 +152,11 @@ export function CreditsProvider({ children }: { children: ReactNode }) {
       // Ignore errors
     }
   }, [isAuthenticated]);
+
+  // Load rules once on mount (public, no auth required)
+  useEffect(() => {
+    void refreshRules();
+  }, [refreshRules]);
 
   // Fetch credits on auth change, and trigger the real daily-login API once the user session is active.
   useEffect(() => {
@@ -257,6 +312,7 @@ export function CreditsProvider({ children }: { children: ReactNode }) {
       history,
       historyError,
       tasks,
+      rules,
       referralStats,
       isLoading,
       spendCredits,
@@ -272,6 +328,10 @@ export function CreditsProvider({ children }: { children: ReactNode }) {
       refreshReferralStats,
       hasDailyLoginToday,
       canSpend,
+      getRuleAmount,
+      getCreateMusicCost,
+      getDailySpendLimit,
+      getReferralCodeExpiryDays,
     }}>
       {children}
     </CreditsContext.Provider>

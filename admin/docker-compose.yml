@@ -1,0 +1,26 @@
+services:
+  admin:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: emotion_music_admin_dev
+    ports:
+      - "3050:3050"
+    volumes:
+      - .:/app
+      - /app/node_modules
+    environment:
+      CHOKIDAR_USEPOLLING: "true"
+      CHOKIDAR_INTERVAL: "300"
+      WATCHPACK_POLLING: "true"
+      VITE_DEV_PROXY_TARGET: "${VITE_DEV_PROXY_TARGET:-http://emotion_music_api:3000}"
+      VITE_DEV_HMR_HOST: "${VITE_DEV_HMR_HOST:-}"
+      VITE_DEV_HMR_PORT: "${VITE_DEV_HMR_PORT:-3050}"
+    restart: unless-stopped
+    networks:
+      - emotion_music_network
+
+networks:
+  emotion_music_network:
+    external: true
+    name: emotion_music_dev_network

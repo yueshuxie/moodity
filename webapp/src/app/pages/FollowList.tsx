@@ -2,14 +2,15 @@ import { useNavigate, useParams } from "react-router";
 import { ArrowLeft } from "lucide-react";
 import { FollowButton } from "../components/FollowButton";
 import { UserAvatar } from "../components/UserAvatar";
-import { userApi, UserPublicProfile } from "../services/api";
+import { userApi, socialApi, UserPublicProfile } from "../services/api";
 import { useAuth } from "../contexts/AuthContext";
 import { useState, useEffect } from "react";
+import { toast } from "sonner";
 
 export function FollowList() {
   const { userId, type } = useParams<{ userId: string; type: string }>();
   const navigate = useNavigate();
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, refreshUser } = useAuth();
 
   const isFollowingList = type === "following";
   const title = isFollowingList ? "关注" : "粉丝";
@@ -26,7 +27,12 @@ export function FollowList() {
         const response = isFollowingList
           ? await userApi.getFollowing(userId)
           : await userApi.getFollowers(userId);
-        setUsers(response.items);
+        const normalized = response.items.map((item) => ({
+          ...item,
+          isFollowing:
+            isFollowingList && currentUser?.id === userId ? true : item.isFollowing,
+        }));
+        setUsers(normalized);
       } catch {
         setUsers([]);
       } finally {
@@ -35,7 +41,38 @@ export function FollowList() {
     };
 
     fetchList();
-  }, [userId, isFollowingList]);
+  }, [userId, isFollowingList, currentUser?.id]);
+
+  const handleFollowToggle = async (targetUserId: string, newState: boolean) => {
+    if (!currentUser || targetUserId === currentUser.id) {
+      return;
+    }
+
+    const previousUsers = users;
+    setUsers((prev) =>
+      prev.map((u) =>
+        u.id === targetUserId ? { ...u, isFollowing: newState } : u
+      )
+    );
+
+    try {
+      if (newState) {
+        await socialApi.createFollow(targetUserId);
+      } else {
+        await socialApi.removeFollow(targetUserId);
+      }
+
+      if (isFollowingList && !newState) {
+        setUsers((prev) => prev.filter((u) => u.id !== targetUserId));
+      }
+
+      await refreshUser();
+      toast.success(newState ? "已关注该用户" : "已取消关注该用户");
+    } catch (error) {
+      setUsers(previousUsers);
+      toast.error((error as Error).message || "关注失败，请稍后重试");
+    }
+  };
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -93,8 +130,8 @@ export function FollowList() {
                         </p>
                       )}
                       <div className="flex items-center gap-4 text-xs text-gray-400 mt-1">
-                        <span>{u.musicCount} 创作</span>
-                        <span>{u.followersCount} 粉丝</span>
+                        <span>{u.musicCount || 0} 创作</span>
+                        <span>{u.followersCount || 0} 粉丝</span>
                       </div>
                     </div>
                   </div>
@@ -103,12 +140,8 @@ export function FollowList() {
                   {u.id !== currentUser?.id && (
                     <FollowButton
                       isFollowing={u.isFollowing || false}
-                      onToggle={(newState) => {
-                        console.log(
-                          `${newState ? "Followed" : "Unfollowed"} user:`,
-                          u.id
-                        );
-                      }}
+                      userId={u.id}
+                      onToggle={(newState) => handleFollowToggle(u.id, newState)}
                       size="sm"
                     />
                   )}

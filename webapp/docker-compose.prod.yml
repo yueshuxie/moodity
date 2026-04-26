@@ -1,0 +1,22 @@
+services:
+  webapp:
+    build:
+      context: .
+      dockerfile: Dockerfile.prod
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-https://api.moodity.xyz/api}
+        VITE_PUBLIC_APP_URL: ${VITE_PUBLIC_APP_URL:-https://app.moodity.xyz}
+        VITE_SHARE_BASE_URL: ${VITE_SHARE_BASE_URL:-https://app.moodity.xyz}
+        VITE_WALLETCONNECT_PROJECT_ID: ${VITE_WALLETCONNECT_PROJECT_ID:-}
+        VITE_WALLETCONNECT_CHAIN_ID: ${VITE_WALLETCONNECT_CHAIN_ID:-192}
+        VITE_REDMANSION_RPC_URL: ${VITE_REDMANSION_RPC_URL:-https://redmansion.io/srpc}
+        VITE_ARBITRUM_SEPOLIA_RPC_URL: ${VITE_ARBITRUM_SEPOLIA_RPC_URL:-https://sepolia-rollup.arbitrum.io/rpc}
+        VITE_OTSCAN_BASE_URL: ${VITE_OTSCAN_BASE_URL:-https://otscan.redmansion.io}
+        VITE_ENABLE_MOCK_PRESETS: ${VITE_ENABLE_MOCK_PRESETS:-false}
+        VITE_ENABLE_MOCK_API: ${VITE_ENABLE_MOCK_API:-false}
+        VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
+    container_name: moodity_webapp_prod
+    restart: unless-stopped
+    ports:
+      - "3080:80"
+

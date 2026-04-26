@@ -53,6 +53,7 @@ export interface Music {
   sceneLabel: string;
   style: string;
   moodSceneId?: string | null;
+  generationPrompt?: string | null;
   generationConfig?: Record<string, unknown>;
   duration: number;
   audioUrl: string;
@@ -87,7 +88,34 @@ export interface AdminMusicDetail {
   scenePreset?: string | null;
   style?: string | null;
   moodSceneId?: string | null;
+  generationPrompt?: string | null;
   resolvedConfig?: Record<string, unknown> | null;
+  aiInputs?: {
+    llmPackageInput?: {
+      provider: string;
+      systemPrompt: string;
+      userPrompt: string;
+    } | null;
+    llmPackageOutput?: {
+      prompts?: string;
+      tags?: string;
+      lyrics: string;
+    } | null;
+    promptOptimizationLlmInput?: {
+      provider: string;
+      systemPrompt: string;
+      userPrompt: string;
+    } | null;
+    lyricsGenerationLlmInput?: {
+      provider: string;
+      systemPrompt: string;
+      userPrompt: string;
+    } | null;
+    minimaxFinalInput?: {
+      prompt: string;
+      lyrics: string;
+    } | null;
+  } | null;
   themeId?: string | null;
   themeVersion?: number | null;
   visualSeed?: number | null;

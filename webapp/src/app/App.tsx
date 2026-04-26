@@ -1,4 +1,4 @@
-import { useEffect, Suspense } from "react";
+import { useEffect } from "react";
 import { RouterProvider } from 'react-router';
 import { prefetchTabChunks, router } from './routes';
 import { PlayerProvider } from './contexts/PlayerContext';
@@ -33,9 +33,7 @@ export default function App() {
         <ConfigProvider>
           <CreditsProvider>
             <PlayerProvider>
-              <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-sm text-gray-500">页面加载中...</div>}>
-                <RouterProvider router={router} />
-              </Suspense>
+              <RouterProvider router={router} />
             </PlayerProvider>
             <Toaster
               position="bottom-center"

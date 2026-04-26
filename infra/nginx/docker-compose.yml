@@ -1,0 +1,16 @@
+services:
+  entry:
+    image: nginx:1.27-alpine
+    container_name: emotion_music_entry
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    restart: unless-stopped
+    networks:
+      - emotion_music_network
+
+networks:
+  emotion_music_network:
+    external: true
+    name: emotion_music_dev_network

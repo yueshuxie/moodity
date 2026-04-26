@@ -2,39 +2,66 @@ import { ArrowLeft, Gift, Sparkles } from "lucide-react";
 import { useNavigate } from "react-router";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { useUserCredits } from "../contexts/CreditsContext";
+import { useUserCredits, useCredits } from "../contexts/CreditsContext";
 import { toast } from "sonner";
+import {
+  FORM_LIMITS,
+  normalizeReferralCode,
+  sanitizeSingleLineInput,
+  validateReferralCode,
+} from "../services/formValidation";
 
 export function ReferralInput() {
   const navigate = useNavigate();
   const { credits, applyReferralCode } = useUserCredits();
+  const { getRuleAmount } = useCredits();
   const [code, setCode] = useState("");
   const [usedReferralCode, setUsedReferralCode] = useState("");
   const [error, setError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isStoredCodeLoading, setIsStoredCodeLoading] = useState(true);
+  const resolvedUserId = credits?.userId;
 
   useEffect(() => {
-    if (!credits?.userId) {
+    if (!resolvedUserId) {
       setUsedReferralCode("");
       setIsStoredCodeLoading(false);
       return;
     }
 
-    if (credits.referredByCode && !usedReferralCode) {
-      setUsedReferralCode(credits.referredByCode);
-    }
-
-    try {
-      const savedCode = localStorage.getItem(`referral_code_applied_${credits.userId}`);
-      if (savedCode && /^[A-Z0-9]{8}$/.test(savedCode)) {
-        setUsedReferralCode(savedCode);
+    const applyRefCode = () => {
+      if (credits?.referredByCode) {
+        const normalizedReferralCode = validateReferralCode(
+          normalizeReferralCode(credits.referredByCode),
+        );
+        if (!normalizedReferralCode.error) {
+          return normalizedReferralCode.value;
+        }
       }
-    } catch (e) {
-      // ignore storage read errors
-    } finally {
-      setIsStoredCodeLoading(false);
-    }
-  }, [credits?.userId, credits?.referredByCode, usedReferralCode]);
+
+      try {
+        const savedCode = localStorage.getItem(
+          `referral_code_applied_${resolvedUserId}`,
+        );
+        if (!savedCode) {
+          return "";
+        }
+        const normalizedSavedCode = validateReferralCode(
+          normalizeReferralCode(savedCode),
+        );
+        if (!normalizedSavedCode.error) {
+          return normalizedSavedCode.value;
+        }
+      } catch (error) {
+        // ignore storage read errors
+      }
+
+      return "";
+    };
+
+    setUsedReferralCode(applyRefCode());
+    setIsStoredCodeLoading(false);
+  }, [resolvedUserId, credits?.referredByCode]);
 
   const hasUsedReferralCode =
     credits?.tasks?.referralCodeUsed ||
@@ -107,35 +134,42 @@ export function ReferralInput() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) {
+      return;
+    }
+
     setError("");
 
-    const upperCode = code.toUpperCase().trim();
-
-    // 验证格式：8位大写字母数字
-    const isValidReferralCode = (c: string) => /^[A-Z0-9]{8}$/.test(c);
-    if (!isValidReferralCode(upperCode)) {
-      setError("推荐码格式不正确（需为8位字符）");
+    const validation = validateReferralCode(code);
+    if (validation.error) {
+      setError(validation.error);
       return;
     }
 
     // 不能使用自己的推荐码
-    if (upperCode === credits?.referralCode) {
+    if (validation.value === credits?.referralCode) {
       setError("不能使用自己的推荐码");
+      setIsSubmitting(false);
       return;
     }
 
     // 使用推荐码
-    const result = await applyReferralCode(upperCode);
-    if (result.success) {
-      setUsedReferralCode(upperCode);
-      persistAppliedReferralCode(upperCode);
-      setCode("");
-      toast.success(result.message || "推荐码使用成功");
-      setTimeout(() => {
-        navigate("/credits/tasks");
-      }, 1500);
-    } else {
-      setError(result.message || "推荐码无效或已过期");
+    setIsSubmitting(true);
+    try {
+      const result = await applyReferralCode(validation.value);
+      if (result.success) {
+        setUsedReferralCode(validation.value);
+        persistAppliedReferralCode(validation.value);
+        setCode("");
+        toast.success(result.message || "推荐码使用成功");
+        setTimeout(() => {
+          navigate("/credits/tasks");
+        }, 1500);
+      } else {
+        setError(result.message || "推荐码无效或已过期");
+      }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -165,7 +199,7 @@ export function ReferralInput() {
             输入推荐码
           </h1>
           <p className="text-gray-600 text-center mb-8">
-            输入好友的推荐码，立即获得 <span className="font-bold text-indigo-600">10 个灵感值</span>
+            输入好友的推荐码，立即获得 <span className="font-bold text-indigo-600">{getRuleAmount("referral_new_user") || 10} 个灵感值</span>
           </p>
 
           {/* Form */}
@@ -178,11 +212,16 @@ export function ReferralInput() {
                 type="text"
                 value={code}
                 onChange={(e) => {
-                  setCode(e.target.value.toUpperCase());
+                  setCode(
+                    sanitizeSingleLineInput(
+                      e.target.value,
+                      FORM_LIMITS.referralCodeLength,
+                    ).toUpperCase(),
+                  );
                   setError("");
                 }}
                 placeholder="ABCDEFGH"
-                maxLength={8}
+                maxLength={FORM_LIMITS.referralCodeLength}
                 className="w-full px-4 py-3 border border-gray-300 rounded-xl text-center text-2xl font-bold tracking-wider uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
               />
               {error && (
@@ -204,11 +243,11 @@ export function ReferralInput() {
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-gray-600">灵感值奖励</span>
-                  <span className="font-bold text-indigo-600">+10</span>
+                  <span className="font-bold text-indigo-600">+{getRuleAmount("referral_new_user") || 10}</span>
                 </div>
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-gray-600">推荐人获得</span>
-                  <span className="font-bold text-purple-600">+5</span>
+                  <span className="font-bold text-purple-600">+{getRuleAmount("referral_referer") || 5}</span>
                 </div>
               </div>
             </div>
@@ -216,10 +255,10 @@ export function ReferralInput() {
             {/* Submit Button */}
             <button
               type="submit"
-              disabled={code.length !== 8}
+              disabled={isSubmitting || code.length !== FORM_LIMITS.referralCodeLength}
               className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl py-4 font-medium hover:from-indigo-700 hover:to-purple-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg"
             >
-              确认使用
+              {isSubmitting ? "提交中..." : "确认使用"}
             </button>
 
             {/* Skip Button */}

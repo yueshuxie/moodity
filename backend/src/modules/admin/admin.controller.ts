@@ -226,7 +226,7 @@ export class AdminController {
       moodSceneId: '5b0ed829-7dab-4786-ab8a-b40460e097ab',
       resolvedConfig: {
         emotionTag: 'sad',
-        scenePreset: 'relaxation',
+        scenePreset: 'self_listening',
         style: 'cinematic',
         instruments: ['piano', 'synth'],
         tempo: 'slow',
@@ -241,6 +241,21 @@ export class AdminController {
         moodWeight: 0.88,
         complexity: 3,
         energy: 0.32,
+      },
+      aiInputs: {
+        llmPackageInput: {
+          provider: 'zhipu',
+          systemPrompt: 'You are a Grammy-winning lyricist and music producer...',
+          userPrompt: 'Description: 请给我关于夏天的歌曲\\nStyle: Pop\\nMood: Happy\\nTempo: Medium\\nLanguage: Chinese',
+        },
+        llmPackageOutput: {
+          prompts: 'synth-pop, bright, sunny, uplifting, 110 BPM',
+          lyrics: '[verse]\\n阳光洒在沙滩上\\n海风轻轻吹过脸庞\\n[chorus]\\n夏天的风吹过每个角落',
+        },
+        minimaxFinalInput: {
+          prompt: 'synth-pop, bright, sunny, uplifting, 110 BPM',
+          lyrics: '[verse]\\n阳光洒在沙滩上\\n海风轻轻吹过脸庞\\n[chorus]\\n夏天的风吹过每个角落',
+        },
       },
       author: {
         id: '660e8400-e29b-41d4-a716-446655440001',
@@ -274,16 +289,16 @@ export class AdminController {
       items: [
         {
           id: '7a90f53a-7f70-4773-a1e8-ec86dfd9264a',
-          code: 'midnight-insomnia',
+          code: 'personal-listening',
           enabled: true,
-          displayOrder: 1,
-          emoji: '🌙',
-          names: { zh: '深夜失眠', en: 'Midnight Insomnia' },
+          displayOrder: 16,
+          emoji: '🎧',
+          names: { zh: '深夜自己听听', en: 'Late-night Personal Listening' },
           descriptions: {
-            zh: '寂静深夜，思绪很多，适合安静又略带忧郁的氛围。',
-            en: 'A quiet late-night preset for restless thoughts and gentle melancholy.',
+            zh: '夜深时，戴上耳机整理心情。',
+            en: 'A private listening preset for late-night emotions.',
           },
-          defaults: { emotionType: 'melancholy', scenePreset: 'sleep', style: 'ambient' },
+          defaults: { emotionType: 'melancholy', scenePreset: 'self_listening', style: 'ambient' },
           musicParams: { bpm: 72, key: 'D', mode: 'minor' },
         },
       ],
@@ -316,16 +331,16 @@ export class AdminController {
     description: '获取成功',
     example: {
       id: '7a90f53a-7f70-4773-a1e8-ec86dfd9264a',
-      code: 'midnight-insomnia',
+      code: 'personal-listening',
       enabled: true,
-      displayOrder: 1,
-      emoji: '🌙',
-      names: { zh: '深夜失眠', en: 'Midnight Insomnia' },
+      displayOrder: 16,
+      emoji: '🎧',
+      names: { zh: '深夜自己听听', en: 'Late-night Personal Listening' },
       descriptions: {
-        zh: '寂静深夜，思绪很多，适合安静又略带忧郁的氛围。',
-        en: 'A quiet late-night preset for restless thoughts and gentle melancholy.',
+        zh: '夜深时，戴上耳机整理心情。',
+        en: 'A private listening preset for late-night emotions.',
       },
-      defaults: { emotionType: 'melancholy', scenePreset: 'sleep', style: 'ambient' },
+      defaults: { emotionType: 'melancholy', scenePreset: 'self_listening', style: 'ambient' },
       musicParams: { bpm: 72, key: 'D', mode: 'minor', moodWeight: 0.92 },
       metadata: {},
     },

@@ -21,12 +21,12 @@ npm run dev
 ```
 VITE v6.0.11  ready in 500 ms
 
-➜  Local:   http://localhost:5173/
+➜  Local:   http://localhost:3070/
 ➜  Network: use --host to expose
 ➜  press h + enter to show help
 ```
 
-🌐 打开浏览器访问：http://localhost:5173
+🌐 打开浏览器访问：http://localhost:3070
 
 ---
 
@@ -133,7 +133,7 @@ website/
 ```typescript
 export default defineConfig({
   server: {
-    port: 3000, // 改为其他端口
+    port: 3070, // 改为其他端口
   },
 })
 ```

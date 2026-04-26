@@ -8,13 +8,13 @@ export default defineConfig({
     tailwindcss(),
   ],
   server: {
-    port: 3051,
+    port: 3070,
     host: '0.0.0.0',
     hmr: false,
   },
   build: {
     outDir: 'dist',
     sourcemap: false,
-    minify: 'terser',
+    minify: 'esbuild',
   },
 });

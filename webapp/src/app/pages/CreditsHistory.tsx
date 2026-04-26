@@ -26,7 +26,7 @@ const formatDateTime = (value: string) =>
 export function CreditsHistory() {
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
-  const { credits, history, historyError, refreshHistory } = useCredits();
+  const { credits, history, historyError, refreshHistory, getCreateMusicCost } = useCredits();
   const { credits: userCredits } = useUserCredits();
   const [isLoading, setIsLoading] = useState(false);
 
@@ -85,7 +85,7 @@ export function CreditsHistory() {
           <p className="text-sm text-gray-500 mb-1">当前灵感值</p>
           <div className="flex items-end justify-between gap-4">
             <p className="text-4xl font-bold text-gray-900 leading-none">{totalCredits}</p>
-            <p className="text-sm text-gray-500">创作音乐消耗 1 个灵感值</p>
+            <p className="text-sm text-gray-500">创作音乐消耗 {getCreateMusicCost()} 个灵感值</p>
           </div>
         </motion.div>
 

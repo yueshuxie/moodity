@@ -219,4 +219,9 @@ export const translations = {
 } as const;
 
 export type Language = 'zh' | 'en';
-export type TranslationKeys = typeof translations.zh;
+
+type DeepStringValues<T> = {
+  [K in keyof T]: T[K] extends string ? string : DeepStringValues<T[K]>;
+};
+
+export type TranslationKeys = DeepStringValues<typeof translations.zh>;

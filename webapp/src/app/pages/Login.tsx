@@ -1,8 +1,17 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useAuth } from "../contexts/AuthContext";
 import { motion } from "motion/react";
 import { Mail, Lock, User, X, Loader2 } from "lucide-react";
+import {
+  normalizeEmail,
+  validateEmail,
+  validatePassword,
+  validateUsername,
+  validateVerificationCode,
+  sanitizeSingleLineInput,
+  FORM_LIMITS,
+} from "../services/formValidation";
 
 export function Login() {
   const navigate = useNavigate();
@@ -10,6 +19,7 @@ export function Login() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [loading, setLoading] = useState(false);
   const [sendingCode, setSendingCode] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
   
   // 表单字段
   const [name, setName] = useState("");
@@ -23,21 +33,69 @@ export function Login() {
 
   const isLogin = mode === "login";
 
+  useEffect(() => {
+    if (resendCooldown <= 0) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setResendCooldown((previous) => Math.max(previous - 1, 0));
+    }, 1000);
+
+    return () => window.clearTimeout(timer);
+  }, [resendCooldown]);
+
+  const clearFormError = () => {
+    if (error) {
+      setError("");
+    }
+  };
+
+  const handleNameChange = (nextValue: string) => {
+    setName(sanitizeSingleLineInput(nextValue, FORM_LIMITS.usernameMaxLength));
+    clearFormError();
+  };
+
+  const handleEmailChange = (nextValue: string) => {
+    setEmail(normalizeEmail(nextValue));
+    clearFormError();
+  };
+
+  const handleVerificationCodeChange = (nextValue: string) => {
+    setVerificationCode(
+      nextValue
+        .replace(/\D/g, "")
+        .slice(0, FORM_LIMITS.verificationCodeLength),
+    );
+    clearFormError();
+  };
+
+  const handlePasswordChange = (nextValue: string) => {
+    setPassword(sanitizeSingleLineInput(nextValue, FORM_LIMITS.passwordMaxLength));
+    clearFormError();
+  };
+
   const handleSendCode = async () => {
-    if (!email) {
-      setError("请先输入邮箱");
+    if (sendingCode || loading || resendCooldown > 0) return;
+
+    const normalizedEmail = normalizeEmail(email);
+    const validation = validateEmail(normalizedEmail);
+    if (validation.error) {
+      setError(validation.error);
       return;
     }
 
     setError("");
     setCodeMessage("");
     setDevCode("");
+    setEmail(validation.value);
     setSendingCode(true);
 
     try {
-      const result = await sendVerificationCode(email, "register");
+      const result = await sendVerificationCode(validation.value, "register");
       setCodeMessage(result.message || "验证码已发送");
       setDevCode(result.code || "");
+      setResendCooldown(60);
     } catch (err) {
       setError(err instanceof Error ? err.message : "验证码发送失败，请重试");
     } finally {
@@ -50,18 +108,50 @@ export function Login() {
     if (loading || submitLockRef.current) {
       return;
     }
+
+    const normalizedEmail = normalizeEmail(email);
+    const emailValidation = validateEmail(normalizedEmail);
+    if (emailValidation.error) {
+      setError(emailValidation.error);
+      return;
+    }
+
+    const passwordValidation = validatePassword(password);
+    if (passwordValidation.error) {
+      setError(passwordValidation.error);
+      return;
+    }
+
+    const nameValidation = isLogin
+      ? { value: "", error: null }
+      : validateUsername(name);
+    if (!isLogin && nameValidation.error) {
+      setError(nameValidation.error);
+      return;
+    }
+
+    const verificationValidation = isLogin
+      ? { value: "", error: null }
+      : validateVerificationCode(verificationCode);
+    if (!isLogin && verificationValidation.error) {
+      setError(verificationValidation.error);
+      return;
+    }
+
     submitLockRef.current = true;
     setError("");
     setLoading(true);
 
     try {
       if (isLogin) {
-        await login(email, password);
+        await login(emailValidation.value, passwordValidation.value);
       } else {
-        if (!verificationCode.trim()) {
-          throw new Error("请输入邮箱验证码");
-        }
-        await register(name, email, password, verificationCode.trim());
+        await register(
+          nameValidation.value,
+          emailValidation.value,
+          passwordValidation.value,
+          verificationValidation.value,
+        );
       }
       // 登录成功，返回上一页或首页
       navigate(-1);
@@ -114,14 +204,14 @@ export function Login() {
                   <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
                     <User className="h-5 w-5 text-gray-400" />
                   </div>
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="请输入用户名"
-                    className="w-full pl-11 pr-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
-                    required={!isLogin}
-                  />
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => handleNameChange(e.target.value)}
+                placeholder="请输入用户名"
+                className="w-full pl-11 pr-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
+                required={!isLogin}
+              />
                 </div>
               </div>
             )}
@@ -138,7 +228,7 @@ export function Login() {
                 <input
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => handleEmailChange(e.target.value)}
                   placeholder="请输入邮箱"
                   className="w-full pl-11 pr-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
                   required
@@ -152,22 +242,26 @@ export function Login() {
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   邮箱验证码
                 </label>
-                <div className="flex gap-3">
+                <div className="flex flex-col gap-2 sm:flex-row sm:gap-3">
                   <input
                     type="text"
                     value={verificationCode}
-                    onChange={(e) => setVerificationCode(e.target.value)}
+                    onChange={(e) => handleVerificationCodeChange(e.target.value)}
                     placeholder="请输入验证码"
                     className="flex-1 px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
                     required={!isLogin}
                   />
                   <button
                     type="button"
+                    className="w-full sm:w-auto px-4 py-3 rounded-xl border border-indigo-200 text-indigo-600 font-medium hover:bg-indigo-50 transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                     onClick={handleSendCode}
-                    disabled={sendingCode || !email}
-                    className="px-4 py-3 rounded-xl border border-indigo-200 text-indigo-600 font-medium hover:bg-indigo-50 transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                    disabled={sendingCode || resendCooldown > 0 || !email}
                   >
-                    {sendingCode ? "发送中..." : "发送验证码"}
+                    {sendingCode
+                      ? "发送中..."
+                      : resendCooldown > 0
+                        ? `${resendCooldown}s后重发`
+                        : "发送验证码"}
                   </button>
                 </div>
                 {(codeMessage || devCode) && (
@@ -195,7 +289,7 @@ export function Login() {
                 <input
                   type="password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => handlePasswordChange(e.target.value)}
                   placeholder="请输入密码"
                   className="w-full pl-11 pr-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
                   required
