@@ -55,6 +55,7 @@ tmp/
 
 # Misc generated artifacts
 coverage/
+backups/
 *.backup-*
 
 # Archives and large local packs (避免误提交临时打包文件)

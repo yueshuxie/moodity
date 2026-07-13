@@ -1,4 +1,7 @@
+import { join } from 'path';
 import { DataSource, DataSourceOptions } from 'typeorm';
+
+const migrationsGlob = join(__dirname, '../../migrations_current/*{.ts,.js}');
 
 const options: DataSourceOptions = {
   type: 'postgres',
@@ -8,7 +11,7 @@ const options: DataSourceOptions = {
   password: process.env.DATABASE_PASSWORD || 'password',
   database: process.env.DATABASE_NAME || 'emotion_music',
   entities: [__dirname + '/../**/*.entity{.ts,.js}'],
-  migrations: [__dirname + '/../../migrations/*{.ts,.js}'],
+  migrations: [migrationsGlob],
   synchronize: false,
   logging: process.env.NODE_ENV === 'development',
 };

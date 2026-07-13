@@ -8,7 +8,14 @@ import {
   getFallbackEnvironmentContext,
   getLinkedCreateEnvironmentContext,
 } from "../services/environment";
-import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useCallback,
+  type CSSProperties,
+} from "react";
 import { usePlayer } from "../contexts/PlayerContext";
 import { useAuth } from "../contexts/AuthContext";
 import { toast } from "sonner";
@@ -43,6 +50,80 @@ function formatGenerationElapsed(seconds: number): string {
   return `${minutes}分${remainingSeconds.toString().padStart(2, "0")}秒`;
 }
 
+function getGenerationShimmerPalette(themeGradient?: string | null) {
+  const gradient = themeGradient ?? "";
+
+  if (gradient.includes("emerald") || gradient.includes("green")) {
+    return {
+      text: "rgba(110, 231, 183, 0.96)",
+      sweepSoft: "rgba(255, 255, 255, 0.74)",
+      sweepHighlight: "rgba(255, 255, 255, 1)",
+      glow: "rgba(16, 185, 129, 0.22)",
+    };
+  }
+
+  if (
+    gradient.includes("amber") ||
+    gradient.includes("orange") ||
+    gradient.includes("yellow")
+  ) {
+    return {
+      text: "rgba(253, 186, 116, 0.96)",
+      sweepSoft: "rgba(255, 255, 255, 0.74)",
+      sweepHighlight: "rgba(255, 255, 255, 1)",
+      glow: "rgba(245, 158, 11, 0.2)",
+    };
+  }
+
+  if (
+    gradient.includes("rose") ||
+    gradient.includes("pink") ||
+    gradient.includes("red")
+  ) {
+    return {
+      text: "rgba(251, 113, 133, 0.98)",
+      sweepSoft: "rgba(255, 255, 255, 0.76)",
+      sweepHighlight: "rgba(255, 255, 255, 1)",
+      glow: "rgba(244, 63, 94, 0.2)",
+    };
+  }
+
+  if (
+    gradient.includes("sky") ||
+    gradient.includes("blue") ||
+    gradient.includes("cyan") ||
+    gradient.includes("teal")
+  ) {
+    return {
+      text: "rgba(125, 211, 252, 0.98)",
+      sweepSoft: "rgba(255, 255, 255, 0.76)",
+      sweepHighlight: "rgba(255, 255, 255, 1)",
+      glow: "rgba(14, 165, 233, 0.22)",
+    };
+  }
+
+  if (
+    gradient.includes("violet") ||
+    gradient.includes("indigo") ||
+    gradient.includes("purple") ||
+    gradient.includes("fuchsia")
+  ) {
+    return {
+      text: "rgba(196, 181, 253, 0.98)",
+      sweepSoft: "rgba(255, 255, 255, 0.76)",
+      sweepHighlight: "rgba(255, 255, 255, 1)",
+      glow: "rgba(139, 92, 246, 0.24)",
+    };
+  }
+
+  return {
+    text: "rgba(255, 255, 255, 0.96)",
+    sweepSoft: "rgba(255, 255, 255, 0.76)",
+    sweepHighlight: "rgba(255, 255, 255, 1)",
+    glow: "rgba(255, 255, 255, 0.14)",
+  };
+}
+
 export function Create() {
   const navigate = useNavigate();
   const [envContext, setEnvContext] = useState(() =>
@@ -74,6 +155,9 @@ export function Create() {
   const visibleMyMusicSignature = visibleMyMusic.map((music) => music.id).join("|");
   const hasCreations = myMusicList.length > 0;
   const hasMoreCreations = myMusicList.length > RECENT_CREATIONS_VISIBLE_COUNT;
+  const generationShimmerPalette = getGenerationShimmerPalette(
+    activeGenerationSession?.themeGradient,
+  );
   const refreshRecentCreations = useCallback(async () => {
     if (!isAuthenticated) {
       cachedRecentCreations[cacheKey] = [];
@@ -517,7 +601,26 @@ export function Create() {
               strokeWidth={3}
             />
           </motion.div>
-          <p className="text-white text-lg font-semibold">
+          <p
+            className={
+              activeGenerationSession
+                ? "shimmer-text text-lg font-semibold"
+                : "text-white text-lg font-semibold"
+            }
+            data-shimmer-text={
+              activeGenerationSession ? "正在努力生成音乐" : undefined
+            }
+            style={
+              activeGenerationSession
+                ? ({
+                    "--shimmer-text-color": generationShimmerPalette.text,
+                    "--shimmer-sweep-soft": generationShimmerPalette.sweepSoft,
+                    "--shimmer-sweep-highlight": generationShimmerPalette.sweepHighlight,
+                    "--shimmer-glow": generationShimmerPalette.glow,
+                  } as CSSProperties)
+                : undefined
+            }
+          >
             {activeGenerationSession ? "正在努力生成音乐" : "用音乐记录此刻心情"}
           </p>
           <p className="text-white/70 text-sm mt-1">
@@ -563,7 +666,7 @@ export function Create() {
                   <div
                     key={`recent-creation-skeleton-${index}`}
                     className={`h-[192px] flex-shrink-0 rounded-[28px] bg-white/16 backdrop-blur-sm border border-white/18 animate-pulse ${
-                      index === 1 ? "w-[76vw] max-w-[17.5rem] scale-100 opacity-100" : "w-[66vw] max-w-[15.5rem] scale-95 opacity-70"
+                      index === 1 ? "w-[72vw] max-w-[16.5rem] scale-100 opacity-100" : "w-[60vw] max-w-[14rem] scale-95 opacity-70"
                     }`}
                   />
                 ))}
@@ -576,10 +679,10 @@ export function Create() {
                   key={`${cacheKey}-${visibleMyMusicSignature}`}
                   ref={recentCreationsScrollRef}
                   onScroll={handleRecentCreationsScroll}
-                  className="flex snap-x snap-mandatory gap-4 overflow-x-auto px-6 pb-2 scrollbar-hide"
+                  className="flex snap-x snap-proximity gap-2.5 overflow-x-auto px-6 pb-2 scrollbar-hide"
                   style={{
-                    paddingLeft: "max(1.5rem, calc(50% - min(17.5rem, 76vw) / 2))",
-                    paddingRight: "max(1.5rem, calc(50% - min(17.5rem, 76vw) / 2))",
+                    paddingLeft: "max(1rem, calc(50% - min(16.5rem, 72vw) / 2))",
+                    paddingRight: "max(1rem, calc(50% - min(16.5rem, 72vw) / 2))",
                   }}
                 >
                   {visibleMyMusic.map((music, index) => {
@@ -597,17 +700,11 @@ export function Create() {
                         ? Math.abs(signedOffsetRatio)
                         : fallbackDistance;
                     const distanceRatio = Math.min(rawDistanceRatio, 2);
-                    const proximity = Math.max(0, 1 - distanceRatio / 1.6);
-                    const scale = 0.66 + proximity * 0.34;
-                    const opacity = 0.42 + proximity * 0.58;
-                    const verticalOffset = (1 - proximity) * 18;
-                    const rotation = Math.max(-1.15, Math.min(signedOffsetRatio, 1.15)) * 7;
-                    const transformOrigin =
-                      signedOffsetRatio < -0.02
-                        ? "right center"
-                        : signedOffsetRatio > 0.02
-                          ? "left center"
-                          : "center center";
+                    const proximity = Math.max(0, 1 - distanceRatio / 1.25);
+                    const scale = 0.72 + proximity * 0.28;
+                    const opacity = 0.62 + proximity * 0.38;
+                    const horizontalShift =
+                      -Math.max(-1, Math.min(signedOffsetRatio, 1)) * 14;
                     const isActive = index === activeCreationIndex;
 
                     return (
@@ -616,7 +713,7 @@ export function Create() {
                         ref={(node) => {
                           recentCreationItemRefs.current[index] = node;
                         }}
-                        className="w-[76vw] max-w-[17.5rem] flex-shrink-0 snap-center"
+                        className="w-[72vw] max-w-[16.5rem] flex-shrink-0 snap-center"
                       >
                         <motion.button
                           onClick={() => {
@@ -640,13 +737,11 @@ export function Create() {
                             }
                             navigate("/play");
                           }}
-                          className="w-full text-left"
+                          className="w-full text-left will-change-transform [transform:translateZ(0)]"
                           style={{
                             scale,
                             opacity,
-                            y: verticalOffset,
-                            rotate: rotation,
-                            transformOrigin,
+                            x: horizontalShift,
                           }}
                           whileTap={{ scale: isActive ? 0.98 : 0.9 }}
                         >
@@ -752,6 +847,47 @@ export function Create() {
         .scrollbar-hide {
           -ms-overflow-style: none;
           scrollbar-width: none;
+        }
+        .shimmer-text {
+          position: relative;
+          color: var(--shimmer-text-color, rgba(255, 255, 255, 0.96));
+          text-shadow: 0 0 14px var(--shimmer-glow, rgba(255, 255, 255, 0.14));
+        }
+        .shimmer-text::after {
+          content: attr(data-shimmer-text);
+          position: absolute;
+          inset: 0;
+          color: transparent;
+          background-image: linear-gradient(
+            110deg,
+            transparent 0%,
+            transparent 44%,
+            var(--shimmer-sweep-soft, rgba(255, 255, 255, 0.76)) 48.5%,
+            var(--shimmer-sweep-highlight, rgba(255, 255, 255, 1)) 50%,
+            var(--shimmer-sweep-soft, rgba(255, 255, 255, 0.76)) 51.5%,
+            transparent 56%,
+            transparent 100%
+          );
+          background-size: 260% 100%;
+          background-position: 160% 0;
+          -webkit-background-clip: text;
+          background-clip: text;
+          -webkit-text-fill-color: transparent;
+          text-shadow: 0 0 14px var(--shimmer-glow, rgba(255, 255, 255, 0.14));
+          animation: create-home-text-shimmer 16s linear infinite;
+          pointer-events: none;
+        }
+        @keyframes create-home-text-shimmer {
+          0%,
+          31.25% {
+            background-position: 160% 0;
+          }
+          68.75% {
+            background-position: -150% 0;
+          }
+          100% {
+            background-position: -150% 0;
+          }
         }
       `}</style>
     </div>

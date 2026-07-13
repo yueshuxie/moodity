@@ -16,6 +16,7 @@ export function ShareCard({ music, resonators, onReady }: ShareCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [qrCodeUrl, setQrCodeUrl] = useState<string>("");
   const backgroundStyle = resolveMusicGradientStyle({
+    emotionColor: music.emotionColor,
     moodSceneId: music.moodSceneId,
     emotionType: music.emotionType,
     themeConfig: music.themeConfig,

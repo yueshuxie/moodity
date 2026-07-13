@@ -393,6 +393,7 @@ export function MusicDetail() {
 
   // 所有渐变背景均为深色调，统一使用白色文字和图标
   const musicGradientStyle = resolveMusicGradientStyle({
+    emotionColor: music.emotionColor,
     moodSceneId: music.moodSceneId,
     emotionType: music.emotionType,
     themeConfig: music.themeConfig,
@@ -499,16 +500,13 @@ export function MusicDetail() {
                 })()}
               </div>
 
-              {/* 右上角：分享页发现更多 */}
-              {shareToken ? (
-                <button
-                  onClick={handleDiscoverMore}
-                  className={`flex items-center gap-1.5 px-3 py-2 ${buttonBg} backdrop-blur-md rounded-full ${buttonBgHover} transition-colors`}
-                >
-                  <Compass className={`w-4 h-4 ${iconColor}`} />
-                  <span className={`text-xs font-medium ${textColor}`}>发现更多</span>
-                </button>
-              ) : null}
+              <button
+                onClick={handleDiscoverMore}
+                className={`flex items-center gap-1.5 px-3 py-2 ${buttonBg} backdrop-blur-md rounded-full ${buttonBgHover} transition-colors`}
+              >
+                <Compass className={`w-4 h-4 ${iconColor}`} />
+                <span className={`text-xs font-medium ${textColor}`}>发现更多</span>
+              </button>
             </div>
 
             {/* Resonance List Popup - Top Right */}

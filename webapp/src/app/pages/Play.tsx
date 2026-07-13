@@ -315,7 +315,8 @@ export function Play() {
   };
 
   const backgroundClass = currentMusic
-    ? resolveMusicGradientClass({
+    ? currentMusic.emotionColor ||
+      resolveMusicGradientClass({
         moodSceneId: currentMusic.moodSceneId,
         emotionType: currentMusic.emotionType,
         themeConfig: currentMusic.themeConfig,
@@ -324,6 +325,7 @@ export function Play() {
     : "from-gray-700 via-gray-600 to-gray-500";
   const backgroundStyle = currentMusic
     ? resolveMusicGradientStyle({
+        emotionColor: currentMusic.emotionColor,
         moodSceneId: currentMusic.moodSceneId,
         emotionType: currentMusic.emotionType,
         themeConfig: currentMusic.themeConfig,

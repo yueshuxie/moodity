@@ -17,7 +17,7 @@ export class AddMusicLyrics1700000002000 implements MigrationInterface {
         j."providerResponse"->'input'->>'lyrics'
       )
       FROM "music_generation_jobs" AS j
-      WHERE j."id" = m."generationJobId"
+      WHERE j."id"::text = m."generationJobId"
         AND m."lyrics" IS NULL
         AND COALESCE(
           j."advancedConfig"->>'lyrics',

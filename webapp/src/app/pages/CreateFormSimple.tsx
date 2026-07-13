@@ -7,7 +7,7 @@ import {
 } from "../config/adapters";
 import { useConfig } from "../config/ConfigContext";
 import { getVisualThemeByEmotionCode, getVisualThemeByThemeId } from "../config/theme-manifest";
-import { Waveform } from "../components/Waveform";
+import { MusicNotationFlow } from "../components/MusicNotationFlow";
 import { useNavigate, useLocation } from "react-router";
 import { usePlayer } from "../contexts/PlayerContext";
 import { useAuth } from "../contexts/AuthContext";
@@ -1300,9 +1300,8 @@ export function CreateFormSimple() {
             </motion.div>
 
             <div className="w-full max-w-xs mb-4">
-              <Waveform
-                isPlaying={true}
-                color={hasGenerationTheme ? "bg-white" : "bg-indigo-600"}
+              <MusicNotationFlow
+                themeGradient={activeGenerationThemeGradient}
                 size="lg"
               />
             </div>

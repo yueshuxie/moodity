@@ -27,6 +27,6 @@
       "@providers/*": ["src/providers/*"]
     }
   },
-  "include": ["src/**/*"],
+  "include": ["src/**/*", "migrations_current/**/*"],
   "exclude": ["node_modules", "dist"]
 }

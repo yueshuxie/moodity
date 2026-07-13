@@ -20,6 +20,7 @@ export function DiscoverCard({ music, onFavorite, onClick }: DiscoverCardProps) 
   const { isAuthenticated } = useAuth();
 
   const gradientStyle = resolveMusicGradientStyle({
+    emotionColor: music.emotionColor,
     moodSceneId: music.moodSceneId,
     emotionType: music.emotionType,
     themeConfig: music.themeConfig,

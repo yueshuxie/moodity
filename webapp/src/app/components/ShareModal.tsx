@@ -1,6 +1,6 @@
 import { motion, AnimatePresence } from "motion/react";
 import { X, Link2, Download, ShieldCheck, Globe, ImageIcon } from "lucide-react";
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent, type TouchEvent } from "react";
 import { FrontendMusic, resolveMusicGradientStyle } from "../config/adapters";
 import { useAuth } from "../contexts/AuthContext";
 import { useNavigate } from "react-router";
@@ -83,6 +83,10 @@ export function ShareModal({
   }, [music.id, music.shareLink, music.shareToken, isOpen]);
 
   const stopClickPropagation = (event: MouseEvent) => {
+    event.stopPropagation();
+  };
+
+  const stopTouchPropagation = (event: TouchEvent) => {
     event.stopPropagation();
   };
 
@@ -448,6 +452,9 @@ export function ShareModal({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={handleCloseClick}
+            onTouchStart={stopTouchPropagation}
+            onTouchMove={stopTouchPropagation}
+            onTouchEnd={stopTouchPropagation}
             className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50"
           />
 
@@ -458,7 +465,10 @@ export function ShareModal({
             exit={{ opacity: 0, y: 100 }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
             onClick={stopClickPropagation}
-            className="fixed bottom-0 left-0 right-0 bg-white rounded-t-3xl z-50 max-w-lg mx-auto"
+            onTouchStart={stopTouchPropagation}
+            onTouchMove={stopTouchPropagation}
+            onTouchEnd={stopTouchPropagation}
+            className="fixed bottom-0 left-0 right-0 z-50 mx-auto flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-3xl bg-white"
           >
             {/* Header */}
             <div className="flex items-center justify-between p-6 border-b border-gray-200">
@@ -471,240 +481,243 @@ export function ShareModal({
               </button>
             </div>
 
-            {/* Music Preview */}
-            <div
-              className="mx-6 mt-4 p-4 rounded-2xl"
-              style={resolveMusicGradientStyle({
-                moodSceneId: music.moodSceneId,
-                emotionType: music.emotionType,
-                themeConfig: music.themeConfig,
-                tags: music.tags,
-              })}
-            >
-              <p className="text-white text-sm font-medium mb-1">
-                🎵 {truncateText(music.title, 9)}
-              </p>
-              <p className="text-white/90 text-xs mb-2">
-                💭 "{truncateText(music.description, 18)}"
-              </p>
-              <div className="flex gap-2">
-                {music.tags.slice(0, 3).map((tag) => (
-                  <span
-                    key={tag}
-                    className="px-2 py-0.5 bg-white/20 backdrop-blur-sm text-white text-xs rounded-full"
-                  >
-                    #{tag}
-                  </span>
-                ))}
+            <div className="flex-1 overflow-y-auto overscroll-contain">
+              {/* Music Preview */}
+              <div
+                className="mx-6 mt-4 p-4 rounded-2xl"
+                style={resolveMusicGradientStyle({
+                  emotionColor: music.emotionColor,
+                  moodSceneId: music.moodSceneId,
+                  emotionType: music.emotionType,
+                  themeConfig: music.themeConfig,
+                  tags: music.tags,
+                })}
+              >
+                <p className="text-white text-sm font-medium mb-1">
+                  🎵 {truncateText(music.title, 9)}
+                </p>
+                <p className="text-white/90 text-xs mb-2">
+                  💭 "{truncateText(music.description, 18)}"
+                </p>
+                <div className="flex gap-2">
+                  {music.tags.slice(0, 3).map((tag) => (
+                    <span
+                      key={tag}
+                      className="px-2 py-0.5 bg-white/20 backdrop-blur-sm text-white text-xs rounded-full"
+                    >
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
               </div>
-            </div>
 
-            {/* 版权状态提示 - 只对自己的音乐显示 */}
-            {isOwnMusic && (
-              <div className="mx-6 mt-3">
-                {copyrightStatus === "anchored" ? (
-                  <div
-                    onClick={openCopyrightFlow}
-                    className="flex items-center gap-2 p-3 bg-emerald-50 border border-emerald-200 rounded-xl cursor-pointer transition-colors hover:bg-emerald-100/80"
-                  >
-                    <div className="w-8 h-8 bg-emerald-100 rounded-lg flex items-center justify-center flex-shrink-0">
-                      <ShieldCheck className="w-5 h-5 text-emerald-600" />
-                    </div>
-                    <div className="flex-1">
-                      <p className="text-sm font-medium text-emerald-900">
-                        已完成版权认证
-                      </p>
-                      <p className="text-xs text-emerald-700 mt-0.5">
-                        您的作品已生成可追溯版权证明，可以放心分享
-                      </p>
-                    </div>
-                    <button
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        openCopyrightFlow();
-                      }}
-                      className="text-xs text-emerald-600 hover:text-emerald-700 font-medium whitespace-nowrap"
-                    >
-                      查看证书
-                    </button>
-                  </div>
-                ) : copyrightStatus === "claimed" || copyrightStatus === "processing" ? (
-                  <div
-                    onClick={openCopyrightFlow}
-                    className="flex items-center gap-2 p-3 bg-indigo-50 border border-indigo-200 rounded-xl cursor-pointer transition-colors hover:bg-indigo-100/80"
-                  >
-                    <div className="w-8 h-8 bg-indigo-100 rounded-lg flex items-center justify-center flex-shrink-0">
-                      <ShieldCheck className="w-5 h-5 text-indigo-600" />
-                    </div>
-                    <div className="flex-1">
-                      <p className="text-sm font-medium text-indigo-900">
-                        {copyrightMeta.label}
-                      </p>
-                      <p className="text-xs text-indigo-700 mt-0.5">
-                        {copyrightMeta.description}
-                      </p>
-                    </div>
-                    <button
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        openCopyrightFlow();
-                      }}
-                      className="text-xs text-indigo-600 hover:text-indigo-700 font-medium whitespace-nowrap"
-                    >
-                      查看进度
-                    </button>
-                  </div>
-                ) : (
-                  <div
-                    onClick={openCopyrightFlow}
-                    className="flex items-center gap-2 p-3 bg-orange-50 border border-orange-200 rounded-xl cursor-pointer transition-colors hover:bg-orange-100/80"
-                  >
-                    <div className="w-8 h-8 bg-orange-100 rounded-lg flex items-center justify-center flex-shrink-0">
-                      <ShieldCheck className="w-5 h-5 text-orange-600" />
-                    </div>
-                    <div className="flex-1">
-                      <p className="text-sm font-medium text-orange-900">
-                        建议开启版权保护
-                      </p>
-                      <p className="text-xs text-orange-700 mt-0.5">
-                        建议为这首音乐生成版权声明
-                      </p>
-                    </div>
-                    <button
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        openCopyrightFlow();
-                      }}
-                      className="text-xs text-orange-600 hover:text-orange-700 font-medium whitespace-nowrap"
-                    >
-                      立即保护
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Share Options */}
-            <div className="p-6">
-              <p className="text-sm text-gray-600 mb-4">分享到社交平台</p>
-              <div className="grid grid-cols-4 gap-4 mb-6">
-                {shareOptions.map((option) => (
-                  <button
-                    key={option.id}
-                    onClick={option.handler}
-                    className="flex flex-col items-center gap-2 group"
-                  >
+              {/* 版权状态提示 - 只对自己的音乐显示 */}
+              {isOwnMusic && (
+                <div className="mx-6 mt-3">
+                  {copyrightStatus === "anchored" ? (
                     <div
-                      className={`w-14 h-14 ${option.color} rounded-2xl flex items-center justify-center text-2xl shadow-lg group-hover:scale-110 transition-transform`}
+                      onClick={openCopyrightFlow}
+                      className="flex items-center gap-2 p-3 bg-emerald-50 border border-emerald-200 rounded-xl cursor-pointer transition-colors hover:bg-emerald-100/80"
                     >
-                      {option.icon}
+                      <div className="w-8 h-8 bg-emerald-100 rounded-lg flex items-center justify-center flex-shrink-0">
+                        <ShieldCheck className="w-5 h-5 text-emerald-600" />
+                      </div>
+                      <div className="flex-1">
+                        <p className="text-sm font-medium text-emerald-900">
+                          已完成版权认证
+                        </p>
+                        <p className="text-xs text-emerald-700 mt-0.5">
+                          您的作品已生成可追溯版权证明，可以放心分享
+                        </p>
+                      </div>
+                      <button
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openCopyrightFlow();
+                        }}
+                        className="text-xs text-emerald-600 hover:text-emerald-700 font-medium whitespace-nowrap"
+                      >
+                        查看证书
+                      </button>
                     </div>
-                    <span className="text-xs text-gray-700">{option.name}</span>
-                  </button>
-                ))}
-              </div>
+                  ) : copyrightStatus === "claimed" || copyrightStatus === "processing" ? (
+                    <div
+                      onClick={openCopyrightFlow}
+                      className="flex items-center gap-2 p-3 bg-indigo-50 border border-indigo-200 rounded-xl cursor-pointer transition-colors hover:bg-indigo-100/80"
+                    >
+                      <div className="w-8 h-8 bg-indigo-100 rounded-lg flex items-center justify-center flex-shrink-0">
+                        <ShieldCheck className="w-5 h-5 text-indigo-600" />
+                      </div>
+                      <div className="flex-1">
+                        <p className="text-sm font-medium text-indigo-900">
+                          {copyrightMeta.label}
+                        </p>
+                        <p className="text-xs text-indigo-700 mt-0.5">
+                          {copyrightMeta.description}
+                        </p>
+                      </div>
+                      <button
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openCopyrightFlow();
+                        }}
+                        className="text-xs text-indigo-600 hover:text-indigo-700 font-medium whitespace-nowrap"
+                      >
+                        查看进度
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      onClick={openCopyrightFlow}
+                      className="flex items-center gap-2 p-3 bg-orange-50 border border-orange-200 rounded-xl cursor-pointer transition-colors hover:bg-orange-100/80"
+                    >
+                      <div className="w-8 h-8 bg-orange-100 rounded-lg flex items-center justify-center flex-shrink-0">
+                        <ShieldCheck className="w-5 h-5 text-orange-600" />
+                      </div>
+                      <div className="flex-1">
+                        <p className="text-sm font-medium text-orange-900">
+                          建议开启版权保护
+                        </p>
+                        <p className="text-xs text-orange-700 mt-0.5">
+                          建议为这首音乐生成版权声明
+                        </p>
+                      </div>
+                      <button
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openCopyrightFlow();
+                        }}
+                        className="text-xs text-orange-600 hover:text-orange-700 font-medium whitespace-nowrap"
+                      >
+                        立即保护
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
-              {/* Additional Actions */}
-              <div className="space-y-2">
-                {/* Share to Discover - Only for own music */}
-                {isOwnMusic && (
+              {/* Share Options */}
+              <div className="p-6">
+                <p className="text-sm text-gray-600 mb-4">分享到社交平台</p>
+                <div className="grid grid-cols-4 gap-4 mb-6">
+                  {shareOptions.map((option) => (
+                    <button
+                      key={option.id}
+                      onClick={option.handler}
+                      className="flex flex-col items-center gap-2 group"
+                    >
+                      <div
+                        className={`w-14 h-14 ${option.color} rounded-2xl flex items-center justify-center text-2xl shadow-lg group-hover:scale-110 transition-transform`}
+                      >
+                        {option.icon}
+                      </div>
+                      <span className="text-xs text-gray-700">{option.name}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Additional Actions */}
+                <div className="space-y-2">
+                  {/* Share to Discover - Only for own music */}
+                  {isOwnMusic && (
+                    <button
+                      onClick={handleShareToDiscover}
+                      disabled={isPublishing}
+                      className="w-full flex items-center justify-between p-4 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl hover:from-blue-100 hover:to-indigo-100 transition-all group disabled:opacity-70 disabled:cursor-not-allowed"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
+                          <Globe className="w-5 h-5 text-blue-600" />
+                        </div>
+                        <div className="text-left">
+                          <p className="text-sm font-medium text-gray-900">
+                            {music.visibility === "public" ? "已公开到发现广场" : "分享到发现广场"}
+                          </p>
+                          <p className="text-xs text-blue-700">
+                            {music.visibility === "public" ? "作品已被所有用户可见" : "让更多人听到您的音乐"}
+                          </p>
+                        </div>
+                      </div>
+                      {isPublishing && (
+                        <span className="text-xs font-medium text-blue-600">
+                          发布中...
+                        </span>
+                      )}
+                    </button>
+                  )}
+
+                  {/* Download Card */}
                   <button
-                    onClick={handleShareToDiscover}
-                    disabled={isPublishing}
-                    className="w-full flex items-center justify-between p-4 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl hover:from-blue-100 hover:to-indigo-100 transition-all group disabled:opacity-70 disabled:cursor-not-allowed"
+                    onClick={handleDownloadCard}
+                    className="w-full flex items-center justify-between p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors group"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
-                        <Globe className="w-5 h-5 text-blue-600" />
+                      <div className="w-10 h-10 bg-purple-100 rounded-lg flex items-center justify-center">
+                        <ImageIcon className="w-5 h-5 text-purple-600" />
                       </div>
                       <div className="text-left">
                         <p className="text-sm font-medium text-gray-900">
-                          {music.visibility === "public" ? "已公开到发现广场" : "分享到发现广场"}
+                          生成分享卡片
                         </p>
-                        <p className="text-xs text-blue-700">
-                          {music.visibility === "public" ? "作品已被所有用户可见" : "让更多人听到您的音乐"}
+                        <p className="text-xs text-gray-500">
+                          保存精美海报到相册
                         </p>
                       </div>
                     </div>
-                    {isPublishing && (
-                      <span className="text-xs font-medium text-blue-600">
-                        发布中...
-                      </span>
+                  </button>
+
+                  {/* Copy Link */}
+                  <button
+                    onClick={handleCopyLink}
+                    className="w-full flex items-center justify-between p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors group"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 bg-indigo-100 rounded-lg flex items-center justify-center">
+                        <Link2 className="w-5 h-5 text-indigo-600" />
+                      </div>
+                      <div className="text-left">
+                        <p className="text-sm font-medium text-gray-900">
+                          {copied ? "链接已复制！" : isPreparingShareUrl ? "正在生成链接..." : "复制链接"}
+                        </p>
+                        <p className="text-xs text-gray-500">分享到任意平台</p>
+                      </div>
+                    </div>
+                    {copied && (
+                      <motion.span
+                        initial={{ scale: 0 }}
+                        animate={{ scale: 1 }}
+                        className="text-green-600 text-xl"
+                      >
+                        ✓
+                      </motion.span>
                     )}
                   </button>
-                )}
 
-                {/* Download Card */}
-                <button
-                  onClick={handleDownloadCard}
-                  className="w-full flex items-center justify-between p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-purple-100 rounded-lg flex items-center justify-center">
-                      <ImageIcon className="w-5 h-5 text-purple-600" />
-                    </div>
-                    <div className="text-left">
-                      <p className="text-sm font-medium text-gray-900">
-                        生成分享卡片
-                      </p>
-                      <p className="text-xs text-gray-500">
-                        保存精美海报到相册
-                      </p>
-                    </div>
-                  </div>
-                </button>
-
-                {/* Copy Link */}
-                <button
-                  onClick={handleCopyLink}
-                  className="w-full flex items-center justify-between p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-indigo-100 rounded-lg flex items-center justify-center">
-                      <Link2 className="w-5 h-5 text-indigo-600" />
-                    </div>
-                    <div className="text-left">
-                      <p className="text-sm font-medium text-gray-900">
-                        {copied ? "链接已复制！" : isPreparingShareUrl ? "正在生成链接..." : "复制链接"}
-                      </p>
-                      <p className="text-xs text-gray-500">分享到任意平台</p>
-                    </div>
-                  </div>
-                  {copied && (
-                    <motion.span
-                      initial={{ scale: 0 }}
-                      animate={{ scale: 1 }}
-                      className="text-green-600 text-xl"
+                  {isOwnMusic && (
+                    <button
+                      onClick={handleDownloadAudio}
+                      disabled={isDownloadingAudio}
+                      className="w-full flex items-center justify-between p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors group disabled:opacity-70 disabled:cursor-not-allowed"
                     >
-                      ✓
-                    </motion.span>
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 bg-emerald-100 rounded-lg flex items-center justify-center">
+                          <Download className="w-5 h-5 text-emerald-600" />
+                        </div>
+                        <div className="text-left">
+                          <p className="text-sm font-medium text-gray-900">
+                            {isDownloadingAudio ? "正在准备下载..." : "下载 MP3"}
+                          </p>
+                          <p className="text-xs text-gray-500">仅下载自己的音乐文件</p>
+                        </div>
+                      </div>
+                    </button>
                   )}
-                </button>
+                </div>
 
-                {isOwnMusic && (
-                  <button
-                    onClick={handleDownloadAudio}
-                    disabled={isDownloadingAudio}
-                    className="w-full flex items-center justify-between p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors group disabled:opacity-70 disabled:cursor-not-allowed"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-emerald-100 rounded-lg flex items-center justify-center">
-                        <Download className="w-5 h-5 text-emerald-600" />
-                      </div>
-                      <div className="text-left">
-                        <p className="text-sm font-medium text-gray-900">
-                          {isDownloadingAudio ? "正在准备下载..." : "下载 MP3"}
-                        </p>
-                        <p className="text-xs text-gray-500">仅下载自己的音乐文件</p>
-                      </div>
-                    </div>
-                  </button>
-                )}
+                {/* Bottom Safe Area */}
+                <div className="h-8" />
               </div>
             </div>
-
-            {/* Bottom Safe Area */}
-            <div className="h-8" />
           </motion.div>
 
           <ConfirmDialog

@@ -110,6 +110,7 @@ export function MusicCard({
     tags: music.tags,
   });
   const centerGradientStyle = resolveMusicGradientStyle({
+    emotionColor: music.emotionColor,
     moodSceneId: music.moodSceneId,
     emotionType: music.emotionType,
     themeConfig: music.themeConfig,

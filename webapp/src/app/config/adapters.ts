@@ -116,12 +116,40 @@ const TAILWIND_TO_HEX: Record<string, string> = Object.fromEntries(
   ]),
 );
 
+const EXTRA_TAILWIND_TO_HEX: Record<string, string> = {
+  'emerald-700': '#047857',
+  'lime-600': '#65a30d',
+  'yellow-500': '#eab308',
+  'slate-700': '#334155',
+  'blue-700': '#1d4ed8',
+  'stone-900': '#1c1917',
+  'red-900': '#7f1d1d',
+  'amber-700': '#b45309',
+  'red-950': '#450a0a',
+  'orange-900': '#7c2d12',
+  'zinc-950': '#09090b',
+  'slate-800': '#1e293b',
+  'rose-500': '#f43f5e',
+  'orange-400': '#fb923c',
+  'amber-800': '#92400e',
+  'orange-700': '#c2410c',
+  'yellow-700': '#a16207',
+  'lime-500': '#84cc16',
+  'fuchsia-800': '#86198f',
+  'rose-700': '#be123c',
+  'blue-800': '#1e40af',
+  'indigo-700': '#4338ca',
+  'violet-700': '#6d28d9',
+  'cyan-700': '#0e7490',
+  'red-700': '#b91c1c',
+};
+
 function resolveTailwindColorToHex(value: string): string | undefined {
   if (!value) {
     return undefined;
   }
 
-  return TAILWIND_TO_HEX[value.toLowerCase()];
+  return TAILWIND_TO_HEX[value.toLowerCase()] || EXTRA_TAILWIND_TO_HEX[value.toLowerCase()];
 }
 
 function parseGradientStopsFromClass(gradientClass: string): string | undefined {
@@ -158,6 +186,37 @@ function parseGradientStopsFromClass(gradientClass: string): string | undefined 
 export function resolveMusicGradientStyle(music: MusicThemeInput): {
   backgroundImage?: string;
 } {
+  if (music.emotionColor) {
+    const directStops =
+      FALLBACK_GRADIENT_STOPS[music.emotionColor]
+      || parseGradientStopsFromClass(music.emotionColor);
+
+    if (directStops) {
+      return {
+        backgroundImage: `linear-gradient(to bottom right, ${directStops})`,
+      };
+    }
+  }
+
+  const moodSceneOverride = getMoodSceneVisualOverride(music.moodSceneId);
+  if (moodSceneOverride) {
+    const gradientClass = resolveMusicGradientClass({
+      moodSceneId: music.moodSceneId,
+      emotionType: music.emotionType,
+      themeConfig: music.themeConfig,
+      tags: music.tags,
+      emotionColor: music.emotionColor,
+    });
+    const stopColors =
+      FALLBACK_GRADIENT_STOPS[gradientClass]
+      || parseGradientStopsFromClass(gradientClass)
+      || FALLBACK_GRADIENT_STOPS[FALLBACK_GRADIENT_DEFAULT_CLASS];
+
+    return {
+      backgroundImage: `linear-gradient(to bottom right, ${stopColors})`,
+    };
+  }
+
   if (music.themeConfig) {
     const from = normalizeHexColor(music.themeConfig.primaryColor);
     if (isValidHexColor(from)) {
@@ -180,6 +239,7 @@ export function resolveMusicGradientStyle(music: MusicThemeInput): {
     emotionType: music.emotionType,
     themeConfig: music.themeConfig,
     tags: music.tags,
+    emotionColor: music.emotionColor,
   });
   const stopColors =
     FALLBACK_GRADIENT_STOPS[gradientClass]
@@ -617,6 +677,7 @@ export interface MusicThemeInput {
   emotionType?: string | null;
   themeConfig?: ThemeConfig;
   tags?: string[] | string;
+  emotionColor?: string | null;
 }
 
 export function resolveMusicGradientClass(music: MusicThemeInput): string {

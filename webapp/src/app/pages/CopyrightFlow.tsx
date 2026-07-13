@@ -16,6 +16,7 @@ import {
   Smartphone,
   QrCode,
 } from "lucide-react";
+import { MatrixBinaryFlow } from "../components/MatrixBinaryFlow";
 import { Waveform } from "../components/Waveform";
 import { musicApi, copyrightApi } from "../services/api";
 import { useWallet, type ClaimSigningStatus } from "../contexts/WalletContext";
@@ -1694,7 +1695,7 @@ export function CopyrightFlow() {
               </motion.div>
 
               <div className="mb-6">
-                <Waveform isPlaying={true} color="bg-indigo-600" size="md" />
+                <MatrixBinaryFlow size="md" />
               </div>
 
               <h3 className="text-xl font-bold text-gray-900 mb-2">
